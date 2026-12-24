@@ -1,0 +1,12 @@
+diff --git a/santa/draw/src/lib.rt b/santa/draw/src/lib.rt
+--- a/santa/draw/src/lib.rt
++++ b/santa/draw/src/lib.rt
+@@ -271,7 +271,7 @@
+         group.seed.push(NEWLINE);
+         return true;
+     }
+-    false
++    true
+ }
+ 
+ /// There is a seed, and a pair names only people on the list.

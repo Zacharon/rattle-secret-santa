@@ -1,0 +1,71 @@
+-- Loops that search a list, and how a text is cut.
+from RattleGenerated.Prelude use ThisTarget
+mod Search ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+use Rattle.draw.specs as specs
+use Rattle.draw.specs.Choose as twin
+from RattleLanguage.Options use all, any, bind
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_elem?, get_or, length, take
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} where
+  -- One more that passes
+  pub all_next : (test : A → Bool) (list : List A) (at : ℕ) {x : A}
+      → get_elem? list at ≡ some x
+      → all test (take at list) ≡ true
+      → test x ≡ true
+      → all test (take (at + 1) list) ≡ true
+  all_next _ [] _ found _ _ = absurd (grind only found)
+  all_next test (first ∷ rest) zero found _ passes = grind only (found, passes)
+  all_next test (first ∷ rest) (suc at) found before passes =
+      grind only (before, all_next test rest at found (grind only before) passes)
+
+  pub all_at : (test : A → Bool) (list : List A) (at : ℕ) {x : A}
+      → all test list ≡ true → get_elem? list at ≡ some x → test x ≡ true
+  all_at _ [] _ _ found = absurd (grind only found)
+  all_at test (first ∷ rest) zero passes found = grind only (passes, found)
+  all_at test (first ∷ rest) (suc at) passes found = all_at test rest at (grind only passes) found
+
+  pub take_all : (list : List A) (at : ℕ) → length list ≤ at → take at list ≡ list
+  take_all [] zero _ = refl
+  take_all [] (suc _) _ = refl
+  take_all (_ ∷ _) zero short = absurd (omega only short)
+  take_all (first ∷ rest) (suc at) short = ap (λ it. first ∷ it) (take_all rest at (omega only short))
+
+-- ---- `split`, which `cut` follows
+
+pub split_whole : (separator : ℕ) (text : List ℕ)
+    → all (λ x. not (eqb x separator)) text ≡ true → specs.split separator text ≡ [ text ]
+split_whole _ [] _ = refl
+split_whole separator (x ∷ rest) free = grind only (free, split_whole separator rest (grind only free))
+
+pub split_at : (separator : ℕ) (text : List ℕ) (at : ℕ)
+    → all (λ x. not (eqb x separator)) (take at text) ≡ true
+    → get_elem? text at ≡ some separator
+    → specs.split separator text ≡ take at text ∷ specs.split separator (drop (at + 1) text)
+split_at _ [] _ _ found = absurd (grind only found)
+split_at separator (x ∷ rest) zero _ found = grind only found
+split_at separator (x ∷ rest) (suc at) free found =
+    grind only (free, split_at separator rest at (grind only free) found)
+
+-- ---- The twin's `take_first`, which the loop in `take_first` follows
+
+pub take_none : (test : ℕ → Bool) (list : List ℕ)
+    → all (λ it. not (test it)) list ≡ true → twin.take_first test list ≡ none
+take_none _ [] _ = refl
+take_none test (x ∷ rest) fail = grind only (fail, take_none test rest (grind only fail))
+
+pub take_found : (test : ℕ → Bool) (list : List ℕ) (at : ℕ) {x : ℕ}
+    → all (λ it. not (test it)) (take at list) ≡ true
+    → get_elem? list at ≡ some x
+    → test x ≡ true
+    → twin.take_first test list ≡ some (x, take at list ++ drop (at + 1) list)
+take_found _ [] _ _ found _ = absurd (grind only found)
+take_found test (first ∷ rest) zero _ found passes = grind only (found, passes)
+take_found test (first ∷ rest) (suc at) fail found passes =
+    grind only (fail, take_found test rest at (grind only fail) found passes)

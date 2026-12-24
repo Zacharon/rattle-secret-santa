@@ -1,0 +1,12 @@
+diff --git a/santa/draw/src/lib.rt b/santa/draw/src/lib.rt
+--- a/santa/draw/src/lib.rt
++++ b/santa/draw/src/lib.rt
+@@ -282,7 +282,7 @@
+         return false;
+     }
+     for pair in &group.apart {
+-        if !is_listed(group, &pair.0) || !is_listed(group, &pair.1) {
++        if !is_listed(group, &pair.0) && !is_listed(group, &pair.1) {
+             return false;
+         }
+     }

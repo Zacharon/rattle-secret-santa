@@ -1,0 +1,45 @@
+{
+ "list": "# The North Pole workshop party\n# Anyone may add a seed line of their own. All of them together pick the draw.\nseed candy canes and silver lanes aglow\nseed Rudolph says hi\n\nname Rudolph\nname Dasher\nname Vixen\nname Mrs Claus\nname Santa\nname Pepper\nname Tinsel\nname Jingle\n\n# Couples buy for each other anyway\napart Santa, Mrs Claus\napart Dasher, Vixen\n# These two swapped the same scarf three years running\napart Pepper, Tinsel\n",
+ "names": [
+  "Rudolph",
+  "Dasher",
+  "Vixen",
+  "Mrs Claus",
+  "Santa",
+  "Pepper",
+  "Tinsel",
+  "Jingle"
+ ],
+ "check": "Jingle bells! The sleigh is packed, with a fair draw for 8 on the list.\nRun it again with one name to open that envelope.\n",
+ "refusal": "Not even Santa's sleigh can find a fair draw for this list.\nKeep fewer people apart, or invite another elf.\n",
+ "opened": [
+  [
+   "Rudolph",
+   "Mrs Claus",
+   "*<|:-) Ho ho ho, Rudolph! You are Secret Santa to Mrs Claus.\n"
+  ],
+  [
+   "Mrs Claus",
+   "Dasher",
+   "*<|:-) Ho ho ho, Mrs Claus! You are Secret Santa to Dasher.\n"
+  ]
+ ],
+ "facts": [
+  [
+   "33,868",
+   "small groups checked against brute force",
+   "red"
+  ],
+  [
+   "19",
+   "planted bugs, all refused by the prover",
+   "green"
+  ],
+  [
+   "0",
+   "steps of the proof left open",
+   "gold"
+  ]
+ ],
+ "state": "Rattle has proved that it meets its spec. Checked with a community build of the compiler."
+}

@@ -1,0 +1,443 @@
+//! santa/README.md says what is proved about this, and what that rests on.
+//!
+//! A Secret Santa draw: who gives to whom, with some pairs kept apart. It does no input or output.
+//! `../specs/README.md` says in plain English what it has to do.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use std::marker::Model;
+
+ghost { use Rattle.draw.specs.Choose as twin };
+ghost { use Rattle.draw.specs.Words as words };
+
+pub const DRAWN: u8 = 0;
+pub const COAL: u8 = 2;
+pub const NO_FAIR_DRAW: u8 = 3;
+
+const NEWLINE: u8 = b'\n';
+
+/// What a list says. A pair in `apart` holds in both directions.
+#[derive(Drop)]
+struct Group {
+    people: Vec<Vec<u8>>,
+    apart: Vec<(Vec<u8>, Vec<u8>)>,
+    seed: Vec<u8>,
+}
+
+impl Model for Group {
+    ghost Value = { specs.Group };
+    ghost Group = { λ people apart seed. record { people = people; apart = apart; seed = seed } };
+}
+
+// ---- The three answers, each an exit status and all that is written
+
+/// With no name: whether there is a fair draw, and nothing about it.
+pub fn pack_the_sleigh(input: &[u8]) -> (u8, Vec<u8>)
+    ensures { specs.Ends [] result.0 result.1 (specs.read input.now) }
+{
+    let Some(group) = read(input) else {
+        return (COAL, unreadable());
+    };
+    let Some(_draw) = choose(&group) else {
+        return (NO_FAIR_DRAW, no_fair_draw());
+    };
+    (DRAWN, ready(group.people.len()))
+}
+
+/// With a name: whom that person gives to, and nothing about anyone else.
+pub fn open_envelope(name: &[u8], input: &[u8]) -> (u8, Vec<u8>)
+    ensures { specs.Ends [ name.now ] result.0 result.1 (specs.read input.now) }
+{
+    let Some(group) = read(input) else {
+        return (COAL, unreadable());
+    };
+    if !is_listed(&group, name) {
+        return (COAL, not_listed());
+    }
+    let Some(draw) = choose(&group) else {
+        return (NO_FAIR_DRAW, no_fair_draw());
+    };
+    (DRAWN, envelope(&group, name, &draw))
+}
+
+/// With two names or more
+pub fn too_many_names() -> (u8, Vec<u8>)
+    ensures { (result.0 ≡ 2) × (result.1 ≡ words.one_name) }
+{
+    let mut text = Vec::new();
+    append(&mut text, b"Santa opens one envelope at a time. Put quotes around a name that has spaces.\n");
+    (COAL, text)
+}
+
+// ---- The draw
+
+/// Whom each position gives to. `None` means that there is no fair draw at all.
+fn choose(group: &Group) -> Option<Vec<usize>>
+    ensures { result ≡ specs.chosen group.now }
+    ensures fair { (draw : _) → result ≡ Some draw → specs.Fair group.now draw }
+    ensures complete { result ≡ None → (draw : List ℕ) → ¬ (specs.Fair group.now draw) }
+{
+    let count = group.people.len();
+    let mut state = 0u64;
+    for &byte in &group.seed {
+        state = stir(state, byte);
+    }
+    let (givers, state) = shuffled(count, state);
+    let (receivers, _) = shuffled(count, state);
+    // `count` stands for nobody.
+    let mut draw = Vec::new();
+    for _ in 0..count {
+        draw.push(count);
+    }
+    for &receiver in &receivers {
+        // Everyone may be asked again.
+        let mut left = copy(&givers);
+        if !place(group, receiver, &mut left, &mut draw) {
+            return None;
+        }
+    }
+    Some(draw)
+}
+
+/// Finds a giver for `receiver` among those `left` to ask. A giver who has someone already is asked to swap.
+/// Each call asks someone new, so this ends. If it gives false, the draw is as it was.
+fn place(group: &Group, receiver: usize, left: &mut Vec<usize>, draw: &mut Vec<usize>) -> bool
+    requires {
+        let count = length group.now.people in
+        receiver < count
+        × (twin.all_below count left.old ≡ true)
+        × (twin.all_below (count + 1) draw.old ≡ true)
+        × (length draw.old ≡ count)
+    }
+    ensures found {
+        result ≡ true
+        → twin.place (specs.may_give group.now) (length group.now.people) (length left.old) receiver left.old draw.old
+            ≡ (left.new, Some draw.new)
+    }
+    ensures stuck {
+        result ≡ false
+        → (twin.place (specs.may_give group.now) (length group.now.people) (length left.old) receiver left.old draw.old
+              ≡ (left.new, None))
+          × (draw.new ≡ draw.old)
+    }
+{
+    let Some(giver) = take_first(group, receiver, left) else {
+        return false;
+    };
+    let before = draw[giver];
+    if before != group.people.len() {
+        if !place(group, before, left, draw) {
+            return place(group, receiver, left, draw);
+        }
+    }
+    draw[giver] = receiver;
+    true
+}
+
+/// Takes the first of those `left` who may give to `receiver`.
+fn take_first(group: &Group, receiver: usize, left: &mut Vec<usize>) -> Option<usize>
+    requires {
+        let count = length group.now.people in
+        receiver < count × (twin.all_below count left.old ≡ true)
+    }
+    ensures found {
+        (giver : _) → result ≡ Some giver
+        → twin.take_first (λ it. specs.may_give group.now it receiver) left.old ≡ Some (giver, left.new)
+    }
+    ensures nobody {
+        result ≡ None
+        → (twin.take_first (λ it. specs.may_give group.now it receiver) left.old ≡ None)
+          × (left.new ≡ left.old)
+    }
+{
+    let mut at = 0;
+    'asking: while at < left.len() {
+        if may_give(group, left[at], receiver) {
+            return Some(left.remove(at));
+        }
+        at += 1;
+    }
+    None
+}
+
+fn may_give(group: &Group, giver: usize, receiver: usize) -> bool
+    requires { giver < length group.now.people × receiver < length group.now.people }
+    ensures { result ≡ specs.may_give group.now giver receiver }
+{
+    let from = &group.people[giver];
+    let to = &group.people[receiver];
+    !same(from, to) && !are_apart(group, from, to)
+}
+
+fn are_apart(group: &Group, one: &[u8], other: &[u8]) -> bool
+    ensures { result ≡ specs.are_apart group.now one.now other.now }
+{
+    for pair in &group.apart {
+        if same(&pair.0, one) && same(&pair.1, other) {
+            return true;
+        }
+        if same(&pair.0, other) && same(&pair.1, one) {
+            return true;
+        }
+    }
+    false
+}
+
+/// A plain generator, which is no cryptography.
+fn stir(state: u64, byte: u8) -> u64
+    ensures { result ≡ twin.stir state byte }
+{
+    state
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407)
+        .wrapping_add(byte as u64)
+}
+
+/// 0 up to `count` - 1 in some order, and the state after it
+fn shuffled(count: usize, state: u64) -> (Vec<usize>, u64)
+    ensures { result ≡ twin.shuffled count state }
+{
+    let mut order = Vec::new();
+    let mut now = state;
+    for i in 0..count {
+        now = stir(now, 0);
+        order.insert((now >> 32) as usize % (i + 1), i);
+    }
+    (order, now)
+}
+
+// ---- Reading the list
+
+fn read(input: &[u8]) -> Option<Group>
+    ensures { result ≡ specs.read input.now }
+{
+    let mut group = Group { people: Vec::new(), apart: Vec::new(), seed: Vec::new() };
+    let mut rest = input;
+    'reading: loop {
+        let (mut line, after) = cut(rest, NEWLINE);
+        if let Some(_) = after {
+            let end = line.len();
+            if end > 0 && line[end - 1] == b'\r' {
+                line = &line[..end - 1];
+            }
+        }
+        if !add_line(&mut group, line) {
+            return None;
+        }
+        let Some(after) = after else {
+            break;
+        };
+        rest = after;
+    }
+    if !is_sound(&group) {
+        return None;
+    }
+    Some(group)
+}
+
+/// Gives false if the line can't be read. The group is of no use after that.
+fn add_line(group: &mut Group, line: &[u8]) -> bool
+    ensures added { result ≡ true → specs.with_line group.old line.now ≡ Some group.new }
+    ensures not { result ≡ false → specs.with_line group.old line.now ≡ None }
+{
+    if line.len() == 0 || line[0] == b'#' {
+        return true;
+    }
+    if line.starts_with(b"name ") {
+        let name = &line[5..];
+        if !is_name(name) {
+            return false;
+        }
+        group.people.push(copy_text(name));
+        return true;
+    }
+    if line.starts_with(b"apart ") {
+        let (one, after) = cut(&line[6..], b',');
+        let Some(after) = after else {
+            return false;
+        };
+        // `other` can't hold a second comma, since `is_name` refuses one.
+        if !after.starts_with(b" ") {
+            return false;
+        }
+        let other = &after[1..];
+        if !is_name(one) || !is_name(other) {
+            return false;
+        }
+        group.apart.push((copy_text(one), copy_text(other)));
+        return true;
+    }
+    if line.starts_with(b"seed ") {
+        let words = &line[5..];
+        if !is_text(words) {
+            return false;
+        }
+        append(&mut group.seed, words);
+        group.seed.push(NEWLINE);
+        return true;
+    }
+    false
+}
+
+/// There is a seed, and a pair names only people on the list.
+fn is_sound(group: &Group) -> bool
+    ensures { result ≡ specs.is_sound group.now }
+{
+    if group.seed.len() == 0 {
+        return false;
+    }
+    for pair in &group.apart {
+        if !is_listed(group, &pair.0) || !is_listed(group, &pair.1) {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_listed(group: &Group, name: &[u8]) -> bool
+    ensures { result ≡ specs.is_listed group.now name.now }
+{
+    for person in &group.people {
+        if same(person, name) {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_name(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_name text.now }
+{
+    if !is_text(text) || text[0] == b' ' || text[text.len() - 1] == b' ' {
+        return false;
+    }
+    for &byte in text {
+        if byte == b',' {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_text(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_text text.now }
+{
+    for &byte in text {
+        if byte < b' ' || byte == 127 {
+            return false;
+        }
+    }
+    text.len() > 0
+}
+
+/// What is before the first separator, and what is after it. With no separator, that is the whole text and `None`.
+fn cut<'a>(text: &'a [u8], separator: u8) -> (&'a [u8], Option<&'a [u8]>)
+    ensures ends {
+        result.1 ≡ None
+        → (result.0.now ≡ text.now) × (specs.split separator text.now ≡ [ text.now ])
+    }
+    ensures goes_on {
+        (after : _) → result.1 ≡ Some after
+        → (specs.split separator text.now ≡ result.0.now ∷ specs.split separator after.now)
+          × length after.now < length text.now
+    }
+{
+    let mut at = 0;
+    'search: while at < text.len() {
+        if text[at] == separator {
+            return (&text[..at], Some(&text[at + 1..]));
+        }
+        at += 1;
+    }
+    (text, None)
+}
+
+// ---- What it says
+
+fn envelope(group: &Group, name: &[u8], draw: &[usize]) -> Vec<u8>
+    requires {
+        (length draw.now ≡ length group.now.people)
+        × (twin.all_below (length group.now.people) draw.now ≡ true)
+    }
+    ensures { result ≡ specs.envelope group.now name.now group.now.people draw.now }
+{
+    let mut text = Vec::new();
+    for giver in 0..draw.len() {
+        if same(&group.people[giver], name) {
+            append(&mut text, b"*<|:-) Ho ho ho, ");
+            append(&mut text, name);
+            append(&mut text, b"! You are Secret Santa to ");
+            append(&mut text, &group.people[draw[giver]]);
+            append(&mut text, b".\n");
+        }
+    }
+    text
+}
+
+fn ready(count: usize) -> Vec<u8>
+    ensures { result ≡ words.ready count }
+{
+    let mut text = Vec::new();
+    append(&mut text, b"Jingle bells! The sleigh is packed, with a fair draw for ");
+    append(&mut text, count.to_string().as_bytes());
+    append(&mut text, b" on the list.\nRun it again with one name to open that envelope.\n");
+    text
+}
+
+fn no_fair_draw() -> Vec<u8>
+    ensures { result ≡ words.no_fair_draw }
+{
+    let mut text = Vec::new();
+    append(&mut text, b"Not even Santa's sleigh can find a fair draw for this list.\n");
+    append(&mut text, b"Keep fewer people apart, or invite another elf.\n");
+    text
+}
+
+fn unreadable() -> Vec<u8>
+    ensures { result ≡ words.unreadable }
+{
+    let mut text = Vec::new();
+    append(&mut text, b"Santa checked this list twice and can't read it. Each line is one of these:\n");
+    append(&mut text, b"  name NAME\n  apart NAME, NAME\n  seed ANY WORDS\n  # a note\n");
+    append(&mut text, b"It needs a seed, and both names of each pair have to be on the list.\n");
+    text
+}
+
+fn not_listed() -> Vec<u8>
+    ensures { result ≡ words.not_listed }
+{
+    let mut text = Vec::new();
+    append(&mut text, b"Santa looked twice, and that name isn't on the list. Spell it just as the list does.\n");
+    text
+}
+
+// ---- Bytes and lists
+
+fn same(left: &[u8], right: &[u8]) -> bool
+    ensures { result ≡ specs.same left.now right.now }
+{
+    left == right
+}
+
+fn append(text: &mut Vec<u8>, more: &[u8])
+    ensures { text.new ≡ text.old ++ more.now }
+{
+    text.extend_from_slice(more);
+}
+
+fn copy_text(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ text.now }
+{
+    let mut copied = Vec::new();
+    copied.extend_from_slice(text);
+    copied
+}
+
+fn copy(list: &[usize]) -> Vec<usize>
+    ensures { result ≡ list.now }
+{
+    let mut copied = Vec::new();
+    copied.extend_from_slice(list);
+    copied
+}

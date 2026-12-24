@@ -1,0 +1,19 @@
+# The North Pole workshop party
+# Anyone may add a seed line of their own. All of them together pick the draw.
+seed candy canes and silver lanes aglow
+seed Rudolph says hi
+
+name Rudolph
+name Dasher
+name Vixen
+name Mrs Claus
+name Santa
+name Pepper
+name Tinsel
+name Jingle
+
+# Couples buy for each other anyway
+apart Santa, Mrs Claus
+apart Dasher, Vixen
+# These two swapped the same scarf three years running
+apart Pepper, Tinsel

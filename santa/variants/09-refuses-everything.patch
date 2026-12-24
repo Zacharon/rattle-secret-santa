@@ -1,0 +1,13 @@
+diff --git a/santa/draw/src/lib.rt b/santa/draw/src/lib.rt
+--- a/santa/draw/src/lib.rt
++++ b/santa/draw/src/lib.rt
+@@ -78,6 +78,9 @@
+     ensures fair { (draw : _) → result ≡ Some draw → specs.Fair group.now draw }
+     ensures complete { result ≡ None → (draw : List ℕ) → ¬ (specs.Fair group.now draw) }
+ {
++    if group.people.len() > 0 {
++        return None;
++    }
+     let count = group.people.len();
+     let mut state = 0u64;
+     for &byte in &group.seed {

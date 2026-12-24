@@ -1,0 +1,48 @@
+name: Proof
+on:
+  push:
+    paths: ['santa/**', '.github/workflows/proof.yml']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: node santa/model/check.ts small 6
+      - run: node santa/model/check.ts lists 100000
+      - run: node santa/model/check.ts variants
+
+  # Proves Rattle's library and then the program, from nothing. No option here relaxes a check.
+  prove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Make room on the disk
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h / ; free -g
+      - run: santa/setup.sh
+      - name: Prove and build
+        working-directory: santa
+        run: bazel build --jobs=2 --color=no --curses=no //filter:secret_santa
+      - name: Run it
+        working-directory: santa
+        run: |
+          mkdir out && cp bazel-bin/filter/secret_santa out/ && chmod +w out/secret_santa
+          sha256sum out/secret_santa
+          out/secret_santa < examples/north-pole.txt
+          out/secret_santa Rudolph < examples/north-pole.txt | tee /dev/stderr | grep -q 'Secret Santa to Mrs Claus'
+          status=0; out/secret_santa < examples/snowed-in.txt || status=$?; [ $status = 3 ]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: secret_santa, path: santa/out/secret_santa }

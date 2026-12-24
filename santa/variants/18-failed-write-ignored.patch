@@ -1,0 +1,15 @@
+diff --git a/santa/filter/src/main.rt b/santa/filter/src/main.rt
+--- a/santa/filter/src/main.rt
++++ b/santa/filter/src/main.rt
+@@ -29,10 +29,7 @@
+         return cli::CALL_FAILED;
+     };
+     let (status, output) = answer(first, second, &input);
+-    // This gives 1 if a write fails, and else 0.
+-    if cli::write_output(&output) != 0 {
+-        return cli::CALL_FAILED;
+-    }
++    let _written = cli::write_output(&output);
+     status
+ }
+ 

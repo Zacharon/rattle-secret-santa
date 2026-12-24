@@ -1,0 +1,12 @@
+diff --git a/santa/draw/src/lib.rt b/santa/draw/src/lib.rt
+--- a/santa/draw/src/lib.rt
++++ b/santa/draw/src/lib.rt
+@@ -55,6 +55,8 @@
+     if !is_listed(&group, name) {
+         return (COAL, not_listed());
+     }
++    let mut group = group;
++    append(&mut group.seed, name);
+     let Some(draw) = choose(&group) else {
+         return (NO_FAIR_DRAW, no_fair_draw());
+     };

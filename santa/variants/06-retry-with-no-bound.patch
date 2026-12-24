@@ -1,0 +1,37 @@
+diff --git a/santa/draw/src/lib.rt b/santa/draw/src/lib.rt
+--- a/santa/draw/src/lib.rt
++++ b/santa/draw/src/lib.rt
+@@ -83,21 +83,20 @@
+     for &byte in &group.seed {
+         state = stir(state, byte);
+     }
+-    let (givers, state) = shuffled(count, state);
+-    let (receivers, _) = shuffled(count, state);
+-    // `count` stands for nobody.
+-    let mut draw = Vec::new();
+-    for _ in 0..count {
+-        draw.push(count);
+-    }
+-    for &receiver in &receivers {
+-        // Everyone may be asked again.
+-        let mut left = copy(&givers);
+-        if !place(group, receiver, &mut left, &mut draw) {
+-            return None;
++    // Shuffles until the draw is fair, which may be never.
++    loop {
++        let (draw, next) = shuffled(count, state);
++        state = next;
++        let mut wrong = 0;
++        for giver in 0..count {
++            if !may_give(group, giver, draw[giver]) {
++                wrong += 1;
++            }
++        }
++        if wrong == 0 {
++            return Some(draw);
+         }
+     }
+-    Some(draw)
+ }
+ 
+ /// Finds a giver for `receiver` among those `left` to ask. A giver who has someone already is asked to swap.

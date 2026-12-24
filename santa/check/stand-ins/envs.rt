@@ -1,0 +1,17 @@
+//! Stand-ins with the signatures of std's `env::args` and `Args::next_bytes`
+pub mod env {
+    pub struct Args {
+        left: usize,
+    }
+    impl Drop for Args {
+        fn drop(&mut self) {}
+    }
+    pub fn args() -> Args {
+        Args { left: 0 }
+    }
+    impl Args {
+        pub fn next_bytes(&mut self) -> Option<&'static [u8]> {
+            None
+        }
+    }
+}

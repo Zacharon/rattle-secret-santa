@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "secret_santa",
+    deps = [
+        "//draw",
+        "@rattle//examples/zlib/cli",
+        "@rattle//library/std",
+    ],
+)

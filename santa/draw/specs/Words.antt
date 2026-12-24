@@ -1,0 +1,33 @@
+-- santa/README.md says what is proved, and what that rests on.
+-- The exact words that `secret_santa` can write. The claim in Lib.antt says when it writes each. 10 is a newline.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Numbers.Decimal use of_natural
+from std.List use List, ◌++◌
+from text.TextBytes use bytes
+
+abbrev pub you_drew : (giver receiver : List ℕ) → List ℕ
+you_drew giver receiver =
+    bytes "*<|:-) Ho ho ho, " ++ giver ++ bytes "! You are Secret Santa to " ++ receiver ++ bytes ".\n"
+
+abbrev pub ready : (count : ℕ) → List ℕ
+ready count =
+    bytes "Jingle bells! The sleigh is packed, with a fair draw for " ++ of_natural count
+      ++ bytes " on the list.\nRun it again with one name to open that envelope.\n"
+
+abbrev pub no_fair_draw : List ℕ
+no_fair_draw =
+    bytes "Not even Santa's sleigh can find a fair draw for this list.\n"
+      ++ bytes "Keep fewer people apart, or invite another elf.\n"
+
+abbrev pub unreadable : List ℕ
+unreadable =
+    bytes "Santa checked this list twice and can't read it. Each line is one of these:\n"
+      ++ bytes "  name NAME\n  apart NAME, NAME\n  seed ANY WORDS\n  # a note\n"
+      ++ bytes "It needs a seed, and both names of each pair have to be on the list.\n"
+
+abbrev pub not_listed : List ℕ
+not_listed = bytes "Santa looked twice, and that name isn't on the list. Spell it just as the list does.\n"
+
+abbrev pub one_name : List ℕ
+one_name = bytes "Santa opens one envelope at a time. Put quotes around a name that has spaces.\n"

@@ -1,0 +1,140 @@
+-- The goals of `place`, one answer each, and the last of `choose`.
+from RattleGenerated.Prelude use ThisTarget
+mod Answers ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.draw.crate.needs use
+    choose-loop-receiver-preserved-goal,
+    place-in_bounds-value-2-goal, place-in_bounds-value-goal, place-place-smaller-goal,
+    place-place-then-not-place-requires-goal, place-place-then-not-place-smaller-goal, place-returns-clause-found-goal,
+    place-returns-then-not-place-clause-found-goal, place-returns-then-not-place-clause-stuck-goal
+from Rattle.draw.crate.proofs.Asking use same_length, smaller, still_below
+from Rattle.draw.crate.proofs.Drawing use one_placed
+from Rattle.draw.crate.proofs.Placing use free_giver, next_giver, swapped_giver, taken_all
+use Rattle.draw.specs as specs
+use Rattle.draw.specs.Choose as twin
+from RattleLanguage.Options use all
+from native.Bool use ltb
+from native.List use get_elem?, length, set
+from std.Bool use Bool, false, true
+from std.List use List, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+ruleset default_tactic = (with_elements)
+
+-- What `place` knows once someone was found: they and all who are left are on the list, and one fewer is left.
+chosen : (group : specs.Group) (receiver : ℕ) (left : List ℕ) {giver : ℕ} {rest : List ℕ}
+    → twin.take_first (λ it. specs.may_give group it receiver) left ≡ some (giver, rest)
+    → twin.all_below (length group.people) left ≡ true
+    → (giver < length group.people) × (twin.all_below (length group.people) rest ≡ true)
+      × (length left ≡ suc (length rest))
+chosen group receiver left found below =
+    let each = taken_all (λ it. specs.may_give group it receiver) (λ x. ltb x (length group.people)) left found below in
+    (grind only each.0, each.1, each.2)
+
+pub place-in_bounds-value {𝓁} : place-in_bounds-value-goal {𝓁}
+place-in_bounds-value known =
+    let found = known.take_first-giver.ensures.found known.in-Some.field-0 known.in-Some.is in
+    grind (chosen known.args.group.now known.args.receiver known.args.left.old found known.requires.1)
+
+pub place-place-smaller {𝓁} : place-place-smaller-goal {𝓁}
+place-place-smaller known _ =
+    let found = known.take_first-giver.ensures.found known.in-Some.field-0 known.in-Some.is in
+    omega only (chosen known.args.group.now known.args.receiver known.args.left.old found known.requires.1)
+
+pub place-place-then-not-place-requires {𝓁} : place-place-then-not-place-requires-goal {𝓁}
+place-place-then-not-place-requires known =
+    let group = known.args.group.now in
+    let found = known.take_first-giver.ensures.found known.in-Some.field-0 known.in-Some.is in
+    let each = chosen group known.args.receiver known.args.left.old found known.requires.1 in
+    let failed = known.place.ensures.stuck known.if-not-place.is in
+    let less = smaller (specs.may_give group) (length group.people) (length known.borrow-take_first.new)
+      known.element-value.value known.borrow-take_first.new known.args.draw.old failed.0 in
+    grind (less.still_all (λ x. ltb x (length group.people)) each.1, failed.1)
+
+pub place-place-then-not-place-smaller {𝓁} : place-place-then-not-place-smaller-goal {𝓁}
+place-place-then-not-place-smaller known _ =
+    let group = known.args.group.now in
+    let found = known.take_first-giver.ensures.found known.in-Some.field-0 known.in-Some.is in
+    let each = chosen group known.args.receiver known.args.left.old found known.requires.1 in
+    let failed = known.place.ensures.stuck known.if-not-place.is in
+    let less = smaller (specs.may_give group) (length group.people) (length known.borrow-take_first.new)
+      known.element-value.value known.borrow-take_first.new known.args.draw.old failed.0 in
+    omega only (each.2, less.shorter)
+
+pub place-returns-then-not-place-clause-found {𝓁} : place-returns-then-not-place-clause-found-goal {𝓁}
+place-returns-then-not-place-clause-found known worked =
+    let group = known.args.group.now in
+    let found = known.take_first-giver.ensures.found known.in-Some.field-0 known.in-Some.is in
+    let failed = known.place.ensures.stuck known.if-not-place.is in
+    let at : get_elem? known.args.draw.old known.in-Some.field-0 ≡ some known.element-value.value = grind in
+    let held : ¬ (known.element-value.value ≡ length group.people) = grind in
+    let outer = known.place-then-not-place.ensures.found worked in
+    next_giver (specs.may_give group) (length group.people) known.args.receiver known.args.left.old known.args.draw.old
+      found at held failed.0 (grind only (outer, failed.1))
+
+pub place-returns-then-not-place-clause-stuck {𝓁} : place-returns-then-not-place-clause-stuck-goal {𝓁}
+place-returns-then-not-place-clause-stuck known worked =
+    let group = known.args.group.now in
+    let found = known.take_first-giver.ensures.found known.in-Some.field-0 known.in-Some.is in
+    let failed = known.place.ensures.stuck known.if-not-place.is in
+    let at : get_elem? known.args.draw.old known.in-Some.field-0 ≡ some known.element-value.value = grind in
+    let held : ¬ (known.element-value.value ≡ length group.people) = grind in
+    let outer = known.place-then-not-place.ensures.stuck worked in
+    (next_giver (specs.may_give group) (length group.people) known.args.receiver known.args.left.old known.args.draw.old
+        found at held failed.0 (grind only (outer.0, failed.1)),
+      grind only (outer.1, failed.1))
+
+pub place-in_bounds-value-2 {𝓁} : place-in_bounds-value-2-goal {𝓁}
+place-in_bounds-value-2 known =
+    let group = known.args.group.now in
+    let found = known.take_first-giver.ensures.found known.in-Some.field-0 known.in-Some.is in
+    let each = chosen group known.args.receiver known.args.left.old found known.requires.1 in
+    elim known.if-before-len.branch [
+      | inl way ↦
+          let worked = way.place.ensures.found way.if-not-place.is in
+          let kept = same_length (specs.may_give group) (length group.people) (length known.borrow-take_first.new)
+            known.element-value.value known.borrow-take_first.new known.args.draw.old worked in
+          grind (each, kept, way.draw-is)
+      | inr way ↦ grind (each, way.draw-is)
+    ]
+
+pub place-returns-clause-found {𝓁} : place-returns-clause-found-goal {𝓁}
+place-returns-clause-found known _ =
+    let group = known.args.group.now in
+    let found = known.take_first-giver.ensures.found known.in-Some.field-0 known.in-Some.is in
+    let at : get_elem? known.args.draw.old known.in-Some.field-0 ≡ some known.element-value.value = grind in
+    elim known.if-before-len.branch [
+      | inl way ↦
+          let worked = way.place.ensures.found way.if-not-place.is in
+          let held : ¬ (known.element-value.value ≡ length group.people) = grind in
+          let all = swapped_giver (specs.may_give group) (length group.people) known.args.receiver known.args.left.old
+            known.args.draw.old found at held worked in
+          grind (all, way.draw-is, way.left-is)
+      | inr way ↦
+          let empty : get_elem? known.args.draw.old known.in-Some.field-0 ≡ some (length group.people) = grind in
+          let all = free_giver (specs.may_give group) (length group.people) known.args.receiver known.args.left.old
+            known.args.draw.old found empty in
+          grind (all, way.draw-is, way.left-is)
+    ]
+
+pub choose-loop-receiver-preserved {𝓁} : choose-loop-receiver-preserved-goal {𝓁}
+choose-loop-receiver-preserved known =
+    let group = known.args.group.now in
+    let n = length group.people in
+    let may = specs.may_give group in
+    let receiver = known.in-Some-next.field-0.now in
+    let givers = known.copy-left.result in
+    let draw = known.loop-receiver.draw in
+    let worked = known.place.ensures.found known.if-not-place.is in
+    let going = known.loop-receiver.invariant in
+    let comes : known.loop-receiver.receiver-iterator ≡ receiver ∷ known.borrow-next-2.new = grind in
+    let same_givers : givers ≡ known.shuffled-givers.result.0 = grind in
+    let coming : (receiver < n) × (twin.all_below n known.borrow-next-2.new ≡ true) = grind only (going.3, comes) in
+    let kept = same_length may n (length givers) receiver givers draw worked in
+    let below = still_below may n (n + 1) (length givers) receiver givers draw omega (omega only coming.0) going.2 worked in
+    let next = one_placed may n givers known.borrow-next-2.new draw receiver worked in
+    (grind only (going.0, comes, same_givers, next), grind only (kept, going.1), below, coming.1)

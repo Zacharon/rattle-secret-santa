@@ -1,0 +1,13 @@
+diff --git a/santa/draw/src/lib.rt b/santa/draw/src/lib.rt
+--- a/santa/draw/src/lib.rt
++++ b/santa/draw/src/lib.rt
+@@ -177,9 +177,6 @@
+         if same(&pair.0, one) && same(&pair.1, other) {
+             return true;
+         }
+-        if same(&pair.0, other) && same(&pair.1, one) {
+-            return true;
+-        }
+     }
+     false
+ }

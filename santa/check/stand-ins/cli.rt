@@ -1,0 +1,10 @@
+//! Stand-ins with the signatures of examples/zlib/cli
+use alloc::vec::Vec;
+pub const CALL_FAILED: u8 = 1;
+pub const INVALID: u8 = 2;
+pub fn read_input() -> Option<Vec<u8>> {
+    None
+}
+pub fn write_output(output: &[u8]) -> u8 {
+    output.len() as u8
+}

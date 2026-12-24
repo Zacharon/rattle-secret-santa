@@ -1,0 +1,12 @@
+diff --git a/santa/draw/src/lib.rt b/santa/draw/src/lib.rt
+--- a/santa/draw/src/lib.rt
++++ b/santa/draw/src/lib.rt
+@@ -130,6 +130,8 @@
+         if !place(group, before, left, draw) {
+             return place(group, receiver, left, draw);
+         }
++        // The giver keeps the old one, who now has two.
++        return true;
+     }
+     draw[giver] = receiver;
+     true

@@ -1,0 +1,162 @@
+-- For review, read README.md beside this file first. santa/README.md says what is proved, and what that rests on.
+-- What `secret_santa` promises. A byte is a number below 256, and a text is the list of its bytes.
+
+pub mod Choose
+pub mod Words
+from Choose use choose
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
+from Rattle.core.specs.Sequences.Search use starts_with
+from Rattle.core.specs.Traits.Cmp use list_eq
+from RattleLanguage.Options use all, any, bind, only_if
+from Words use no_fair_draw, not_listed, one_name, ready, unreadable, you_drew
+from native.Bool use eqb, leb
+from native.List use drop, get_elem?, get_or, length, take
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, Perm, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+from text.TextBytes use bytes
+
+-- ---- What a fair draw is
+
+abbrev pub same : (left right : List ℕ) → Bool
+same left right = list_eq eqb left right
+
+-- What a list says: the names in order, the pairs kept apart, and the seed.
+pub record Group : Type 0 where
+  pub people : List (List ℕ)
+  pub apart : List (List ℕ × List ℕ)
+  pub seed : List ℕ
+
+-- 0 up to n - 1, once each. Their order doesn't matter here.
+abbrev pub positions : (n : ℕ) → List ℕ
+positions zero = []
+positions (suc n) = n ∷ positions n
+
+mod _ (group : Group) where
+  abbrev pub name_at : (position : ℕ) → List ℕ
+  name_at position = get_or group.people position []
+
+  -- In either order
+  abbrev pub are_apart : (one other : List ℕ) → Bool
+  are_apart one other =
+      any
+        (λ pair. (same pair.0 one && same pair.1 other) || (same pair.0 other && same pair.1 one))
+        group.apart
+
+  -- By name and not by position, so a name that is listed twice can't draw itself either.
+  abbrev pub may_give : (giver receiver : ℕ) → Bool
+  may_give giver receiver =
+      not (same (name_at giver) (name_at receiver)) && not (are_apart (name_at giver) (name_at receiver))
+
+  -- A draw has one entry for each position, in order: the position that it gives to.
+  pub record Fair (draw : List ℕ) : Type 0 where
+    -- The entries are every position, once each. So each gives once and receives once.
+    pub once_each : Perm draw (positions (length group.people))
+    pub all_allowed : (giver receiver : ℕ)
+        → get_elem? draw giver ≡ some receiver
+        → may_give giver receiver ≡ true
+
+  -- The draw for this list. `choose` depends on nothing but its arguments, so each run finds the same one.
+  abbrev pub chosen : Option (List ℕ)
+  chosen = choose may_give (length group.people) group.seed
+
+-- ---- What a list file means. `none` is a file that can't be read.
+
+-- Any bytes but control characters. A comma is 44, a space 32 and `#` 35.
+abbrev pub is_text : List ℕ → Bool
+is_text text = leb 1 (length text) && all (λ byte. leb 32 byte && not (eqb byte 127)) text
+
+-- No comma, and no space at either end
+abbrev pub is_name : List ℕ → Bool
+is_name text =
+    is_text text && not (any (λ byte. eqb byte 44) text)
+    && not (eqb (get_or text 0 32) 32) && not (eqb (get_or text (length text - 1) 32) 32)
+
+-- The pieces between separators. There is always at least one, which may be empty.
+abbrev pub onto_first : ℕ → List (List ℕ) → List (List ℕ)
+onto_first x [] = [ [ x ] ]
+onto_first x (piece ∷ others) = (x ∷ piece) ∷ others
+
+abbrev pub split : (separator : ℕ) → List ℕ → List (List ℕ)
+split _ [] = [ [] ]
+split separator (x ∷ rest) =
+    cond (eqb x separator) ([] ∷ split separator rest) (onto_first x (split separator rest))
+
+abbrev pub is_note : (line : List ℕ) → Bool
+is_note [] = true
+is_note (first ∷ _) = eqb first 35
+
+abbrev pub with_pair : Group → (names : List (List ℕ)) → Option Group
+with_pair group (one ∷ other ∷ []) =
+    only_if (is_name one && starts_with eqb other [ 32 ] && is_name (drop 1 other))
+      (record group { apart = group.apart ++ [ (one, drop 1 other) ] })
+with_pair _ _ = none
+
+-- `name NAME`, `apart NAME, NAME`, `seed WORDS`, an empty line, or a note that starts with `#`.
+abbrev pub with_line : Group → (line : List ℕ) → Option Group
+with_line group line =
+    cond (is_note line) (some group)
+      (cond (starts_with eqb line (bytes "name "))
+        (only_if (is_name (drop 5 line)) (record group { people = group.people ++ [ drop 5 line ] }))
+        (cond (starts_with eqb line (bytes "apart ")) (with_pair group (split 44 (drop 6 line)))
+          (cond (starts_with eqb line (bytes "seed "))
+            (only_if (is_text (drop 5 line)) (record group { seed = group.seed ++ drop 5 line ++ [ 10 ] }))
+            none)))
+
+-- A CR directly before a newline is part of the line ending.
+abbrev pub before_newline : (line : List ℕ) → List ℕ
+before_newline line =
+    cond (eqb (get_or line (length line - 1) 0) 13) (take (length line - 1) line) line
+
+abbrev pub with_lines : Group → (lines : List (List ℕ)) → Option Group
+with_lines group [] = some group
+with_lines group (line ∷ rest) =
+    let text = cond (leb 1 (length rest)) (before_newline line) line in
+    bind (with_line group text) λ now. with_lines now rest
+
+abbrev pub is_listed : Group → (name : List ℕ) → Bool
+is_listed group name = any (λ person. same person name) group.people
+
+-- There is a seed, and a pair names only people on the list. So a slip in a pair's spelling is never ignored.
+abbrev pub is_sound : Group → Bool
+is_sound group =
+    leb 1 (length group.seed)
+    && all (λ pair. is_listed group pair.0 && is_listed group pair.1) group.apart
+
+abbrev pub read : (input : List ℕ) → Option Group
+read input =
+    bind (with_lines (record { people = []; apart = []; seed = [] }) (split 10 input))
+      λ group. only_if (is_sound group) group
+
+-- ---- The claim
+
+-- What `name` is told: whom each of its places on the list gives to, and nothing about anyone else.
+abbrev pub envelope : Group → (name : List ℕ) (givers : List (List ℕ)) (draw : List ℕ) → List ℕ
+envelope group name (giver ∷ givers) (receiver ∷ draw) =
+    cond (same giver name) (you_drew name (name_at group receiver)) [] ++ envelope group name givers draw
+envelope _ _ _ _ = []
+
+-- There is a fair draw and it says what `told` makes of it. Or there is NO fair draw at all, and it says so.
+abbrev pub Settles :
+    Group → (told : List ℕ → List ℕ) → (status : ℕ) (output : List ℕ) → Type 0
+Settles group told status output =
+    ((draw : List ℕ) × (chosen group ≡ some draw) × Fair group draw
+      × (status ≡ 0) × (output ≡ told draw))
+    ⊎ (((draw : List ℕ) → ¬ (Fair group draw)) × (status ≡ 3) × (output ≡ no_fair_draw))
+
+-- `asked` is what the command line has after the program's own name.
+abbrev pub Ends :
+    (asked : List (List ℕ)) (status : ℕ) (output : List ℕ) → Option Group → Type 0
+Ends (_ ∷ _ ∷ _) status output _ = (status ≡ 2) × (output ≡ one_name)
+Ends _ status output none = (status ≡ 2) × (output ≡ unreadable)
+Ends [] status output (some group) = Settles group (λ _. ready (length group.people)) status output
+Ends (name ∷ []) status output (some group) =
+    ((is_listed group name ≡ false) × (status ≡ 2) × (output ≡ not_listed))
+    ⊎ ((is_listed group name ≡ true)
+        × Settles group (envelope group name group.people) status output)
+
+-- A full answer. OnCourse uses this to constrain partial writes to prefixes.
+abbrev pub MayWrite : (asked : List (List ℕ)) (input output : List ℕ) → Type 0
+MayWrite asked input output = (status : ℕ) × Ends asked status output (read input)

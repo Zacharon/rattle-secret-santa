@@ -1,0 +1,83 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+mod Asked
+from Asked use answered
+from Prim.Native.Nat use ℕ
+from Rattle.cli.specs.Filter use Exits, OnCourse
+from Rattle.draw.specs use Ends, MayWrite, read
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.std.specs as specs
+use Rattle.secret_santa.crate.needs {𝓁} as needs
+from Rattle.std.specs.Lemmas.Claims use only_own
+from Rattle.std.specs.System.Io use Exchange, bytes_in, bytes_out
+from RattleStatements.Proofs.OwnCalls use own_steps
+from native.List use drop
+from std.List use List, [], ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub main-returns-else-read_input : needs.main-returns-else-read_input-goal
+main-returns-else-read_input known _ ends = record { plain = tt; io = rw (only_own ends) grind }
+
+pub main-returns-then-write_output-ne0 : needs.main-returns-then-write_output-ne0-goal
+main-returns-then-write_output-ne0 known _ ends = record { plain = tt; io = rw (only_own ends) grind }
+
+-- `Ends` for the same input and output, said of the calls
+moved_ends : (asked : List (List ℕ)) (status : ℕ) (input input' output output' : List ℕ)
+    → input' ≡ input → output' ≡ output
+    → Ends asked status output (read input) → Ends asked status output' (read input')
+moved_ends asked status input input' output output' same_input same_output right =
+    subst (λ it. Ends asked status it (read input')) (sym same_output)
+      (subst (λ it. Ends asked status output (read it)) (sym same_input) right)
+
+-- What `write_output` claims of its input and output, turned into the claim of the whole program
+follows : (asked : List (List ℕ)) (status : ℕ) (before now : List Exchange) (input output : List ℕ)
+    → bytes_in 0 before ≡ input
+    → Ends asked status output (read input)
+    → OnCourse (λ was_read wrote. (was_read ≡ bytes_in 0 before) × (wrote ≡ output)) now
+    → OnCourse (MayWrite asked) now
+follows asked status before now input output all_in right (only, course) = (only, elim course [
+  | inl nothing ↦ inl nothing
+  | inr (all_read, rest, are_bytes, (same_input, same_output)) ↦
+      inr (all_read, rest, are_bytes, (status,
+        moved_ends asked status input (bytes_in 0 now) output (bytes_out 1 now ++ rest)
+          (same_input ∙ all_in) same_output right))
+])
+
+pub main-write_output-always : needs.main-write_output-always-goal
+main-write_output-always known =
+    let right = answered known.args-arguments.result known.borrow-next_bytes.new known.borrow-next_bytes-2.new
+      known.borrow-next_bytes-3.new known.next_bytes-_program.result known.next_bytes-first.result
+      known.next_bytes-second.result known.next_bytes-_program.ensures.value known.next_bytes-first.ensures.value
+      known.next_bytes-second.ensures.value known.answer-status.ensures.none known.answer-status.ensures.one
+      known.answer-status.ensures.more in
+    let asked = specs.env.arguments known.this-call.ends in
+    let here : Ends (drop 1 asked) known.answer-status.result.0 known.deref-2.result.now (read known.deref.result.now) =
+      subst (λ it. Ends (drop 1 it) known.answer-status.result.0 known.deref-2.result.now (read known.deref.result.now))
+        known.args-arguments.ensures.value
+        (subst (λ it. Ends (drop 1 known.args-arguments.result) known.answer-status.result.0 it
+            (read known.deref.result.now)) (let same : known.answer-status.result.1 ≡ known.deref-2.result.now = grind in same)
+          right) in
+    let all_in : bytes_in 0 known.read_input-input.io ≡ known.deref.result.now = grind in
+    own_steps λ now. follows (drop 1 asked) known.answer-status.result.0 known.read_input-input.io now
+      known.deref.result.now known.deref-2.result.now all_in here
+
+pub main-returns : needs.main-returns-goal
+main-returns known _ ends =
+    let right = answered known.args-arguments.result known.borrow-next_bytes.new known.borrow-next_bytes-2.new
+      known.borrow-next_bytes-3.new known.next_bytes-_program.result known.next_bytes-first.result
+      known.next_bytes-second.result known.next_bytes-_program.ensures.value known.next_bytes-first.ensures.value
+      known.next_bytes-second.ensures.value known.answer-status.ensures.none known.answer-status.ensures.one
+      known.answer-status.ensures.more in
+    let asked = specs.env.arguments known.this-call.ends in
+    let calls = known.write_output.io in
+    let here = subst (λ it. Ends (drop 1 it) known.answer-status.result.0 known.answer-status.result.1
+        (read known.deref.result.now)) known.args-arguments.ensures.value right in
+    let wrote : Exits (λ was_read wrote. (known.write_output.result ≡ 0)
+        × (was_read ≡ known.deref.result.now) × (wrote ≡ known.answer-status.result.1)) calls known.write_output.result = grind in
+    let gave_0 : known.write_output.result ≡ 0 = grind in
+    record { plain = tt; io = rw (only_own ends)
+      (λ well. (let (all_read, (_, same_input, same_output)) = wrote.0 well in
+          (all_read, moved_ends (drop 1 asked) known.answer-status.result.0 known.deref.result.now (bytes_in 0 calls)
+            known.answer-status.result.1 (bytes_out 1 calls) same_input same_output here)),
+        λ failed. absurd (grind only (wrote.1 failed, gave_0))) }

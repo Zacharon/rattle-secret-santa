@@ -1,0 +1,57 @@
+//! santa/README.md says what is proved about this, and what that rests on.
+//!
+//! `secret_santa < list` says whether the list has a fair draw.
+//! `secret_santa NAME < list` says whom NAME gives to, and nothing about anyone else.
+//! Exit status 0: a fair draw. 1: a read or a write failed. 2: it can't read the list, or find the name on it,
+//! or it got two names or more. 3: no fair draw exists.
+//! Reading and writing come from Rattle's zlib example, which states and proves them for any filter.
+
+#![never_panics]
+
+use std::env;
+
+ghost { from Rattle.cli.specs.Filter use Exits, OnCourse };
+ghost { from Rattle.draw.specs use Ends, MayWrite, read };
+ghost { from Rattle.std.specs.System.Io use Own, all_calls };
+
+fn main() -> u8
+    always io { Own (OnCourse (MayWrite (drop 1 this-call.inputs.arguments))) io.log }
+    ensures io {
+        Exits (λ input output. Ends (drop 1 this-call.inputs.arguments) result output (read input))
+          (all_calls io.log) result
+    }
+{
+    let mut arguments = env::args();
+    let _program = arguments.next_bytes();
+    let first = arguments.next_bytes();
+    let second = arguments.next_bytes();
+    let Some(input) = cli::read_input() else {
+        return cli::CALL_FAILED;
+    };
+    let (status, output) = answer(first, second, &input);
+    // This gives 1 if a write fails, and else 0.
+    if cli::write_output(&output) != 0 {
+        return cli::CALL_FAILED;
+    }
+    status
+}
+
+#[total]
+fn answer(first: Option<&[u8]>, second: Option<&[u8]>, input: &[u8]) -> (u8, Vec<u8>)
+    ensures none { first ≡ None → Ends [] result.0 result.1 (read input.now) }
+    ensures one {
+        (name : _) → first ≡ Some name → second ≡ None → Ends [ name.now ] result.0 result.1 (read input.now)
+    }
+    ensures more {
+        (name other : _) (rest : List (List ℕ)) → first ≡ Some name → second ≡ Some other
+        → Ends (name.now ∷ other.now ∷ rest) result.0 result.1 (read input.now)
+    }
+{
+    let Some(name) = first else {
+        return draw::pack_the_sleigh(input);
+    };
+    if let Some(_) = second {
+        return draw::too_many_names();
+    }
+    draw::open_envelope(name, input)
+}

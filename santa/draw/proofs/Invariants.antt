@@ -1,0 +1,118 @@
+-- What each loop keeps, and what shrinks at each turn.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.draw.crate.given use
+    are_apart-given, choose-given, cut-given, envelope-given, is_listed-given, is_name-given,
+    is_sound-given, is_text-given, read-given, shuffled-given, take_first-given
+use Rattle.draw.crate.given as given
+use Rattle.draw.specs as specs
+use Rattle.draw.specs.Choose as twin
+from RattleLanguage.Options use all, any
+from native.Bool use eqb, leb
+from native.List use drop, length, replicate, take
+from std.Bool use not, true, ◌&&◌, ◌||◌
+from std.List use [], foldl, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub is_text {𝓁} : is_text-given {𝓁, _}
+is_text = record {
+  loop-byte = λ now.
+      all (λ byte. leb 32 byte && not (eqb byte 127)) now.byte-iterator
+      ≡ all (λ byte. leb 32 byte && not (eqb byte 127)) now.args.text.now;
+}
+
+abbrev pub is_name {𝓁} : is_name-given {𝓁, _}
+is_name = record {
+  loop-byte = λ now.
+      any (λ byte. eqb byte 44) now.byte-iterator ≡ any (λ byte. eqb byte 44) now.args.text.now;
+}
+
+abbrev pub is_listed {𝓁} : is_listed-given {𝓁, _}
+is_listed = record {
+  loop-person = λ now.
+      any (λ person. specs.same person now.args.name.now) now.person-iterator
+      ≡ specs.is_listed now.args.group.now now.args.name.now;
+}
+
+abbrev pub is_sound {𝓁} : is_sound-given {𝓁, _}
+is_sound = record {
+  loop-pair = λ now.
+      let group = now.args.group.now in
+      all (λ pair. specs.is_listed group pair.0 && specs.is_listed group pair.1) now.pair-iterator
+      ≡ all (λ pair. specs.is_listed group pair.0 && specs.is_listed group pair.1) group.apart;
+}
+
+abbrev pub are_apart {𝓁} : are_apart-given {𝓁, _}
+are_apart = record {
+  loop-pair = λ now.
+      let one = now.args.one.now in
+      let other = now.args.other.now in
+      any
+        (λ pair. (specs.same pair.0 one && specs.same pair.1 other)
+          || (specs.same pair.0 other && specs.same pair.1 one))
+        now.pair-iterator
+      ≡ specs.are_apart now.args.group.now one other;
+}
+
+-- Nothing before `at` is a separator.
+abbrev pub cut {𝓁} : cut-given {𝓁, _}
+cut = record {
+  search = λ now.
+      (now.at ≤ length now.args.text.now)
+      × (all (λ x. not (eqb x now.args.separator)) (take now.at now.args.text.now) ≡ true);
+  search-measure = λ now. length now.args.text - now.at;
+}
+
+-- Nobody before `at` may give.
+abbrev pub take_first {𝓁} : take_first-given {𝓁, _}
+take_first = record {
+  asking = λ now.
+      (now.at ≤ length now.args.left.old)
+      × (all (λ it. not (specs.may_give now.args.group.now it now.args.receiver))
+          (take now.at now.args.left.old)
+        ≡ true);
+  asking-measure = λ now. length now.args.left - now.at;
+}
+
+-- Each call asks someone new.
+abbrev pub place-size {𝓁} : given.place-size-type {𝓁}
+place-size group receiver left draw = length left.old
+
+abbrev pub shuffled {𝓁} : shuffled-given {𝓁, _}
+shuffled = record { loop-i = λ now. (now.order, now.now) ≡ twin.shuffled now.i now.args.state }
+
+abbrev pub envelope {𝓁} : envelope-given {𝓁, _}
+envelope = record {
+  loop-giver = λ now.
+      let group = now.args.group.now in
+      let name = now.args.name.now in
+      now.text
+        ++ specs.envelope group name (drop now.giver group.people) (drop now.giver now.args.draw.now)
+      ≡ specs.envelope group name group.people now.args.draw.now;
+}
+
+abbrev pub read {𝓁} : read-given {𝓁, _}
+read = record {
+  reading = λ now.
+      specs.with_lines now.group (specs.split 10 now.rest.now)
+      ≡ specs.with_lines (record { people = []; apart = []; seed = [] })
+          (specs.split 10 now.args.input.now);
+  reading-measure = λ now. length now.rest;
+}
+
+abbrev pub choose {𝓁} : choose-given {𝓁, _}
+choose = record {
+  loop-byte = λ now.
+      foldl twin.stir now.state now.byte-iterator ≡ foldl twin.stir 0 now.args.group.now.seed;
+  loop-draw = λ now. now.draw ≡ replicate now.for-counter now.count;
+  loop-receiver = λ now.
+      let group = now.args.group.now in
+      let count = length group.people in
+      (twin.place_all (specs.may_give group) count now.givers now.receiver-iterator now.draw
+        ≡ specs.chosen group)
+      × (length now.draw ≡ count)
+      × (twin.all_below (count + 1) now.draw ≡ true)
+      × (twin.all_below count now.receiver-iterator ≡ true);
+}

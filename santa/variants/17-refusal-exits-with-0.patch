@@ -1,0 +1,12 @@
+diff --git a/santa/draw/src/lib.rt b/santa/draw/src/lib.rt
+--- a/santa/draw/src/lib.rt
++++ b/santa/draw/src/lib.rt
+@@ -13,7 +13,7 @@
+ 
+ pub const DRAWN: u8 = 0;
+ pub const COAL: u8 = 2;
+-pub const NO_FAIR_DRAW: u8 = 3;
++pub const NO_FAIR_DRAW: u8 = 0;
+ 
+ const NEWLINE: u8 = b'\n';
+ 

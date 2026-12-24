@@ -1,0 +1,12 @@
+diff --git a/santa/filter/src/main.rt b/santa/filter/src/main.rt
+--- a/santa/filter/src/main.rt
++++ b/santa/filter/src/main.rt
+@@ -50,8 +50,5 @@
+     let Some(name) = first else {
+         return draw::pack_the_sleigh(input);
+     };
+-    if let Some(_) = second {
+-        return draw::too_many_names();
+-    }
+     draw::open_envelope(name, input)
+ }

@@ -1,0 +1,467 @@
+-- What one search for a giver does, by the twin's `place`: it needs only enough fuel, a success moves one entry
+-- in, and a failure shows who can't be served.
+from RattleGenerated.Prelude use ThisTarget
+mod Asking ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_bound, at_set, at_set_other, has_some, set_moves, without_first
+use Rattle.draw.specs.Choose as twin
+from RattleLanguage.Options use all, any
+from native.Bool use eqb, ltb
+from native.List use get_elem?, get_or, length, set
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, Permᴰ, [], ◌++◌, ◌∷◌
+use std.List.Permᴰ
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Small things
+
+pub which : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+which true = inl refl
+which false = inr refl
+
+pub seen : {A : Type 0} (option : Option A) → (option ≡ none) ⊎ ((a : A) × (option ≡ some a))
+seen none = inl refl
+seen (some a) = inr (a, refl)
+
+pub has : ℕ → List ℕ → Bool
+has x list = any (λ y. eqb y x) list
+
+pub has_first : (x first : ℕ) (rest : List ℕ) → has x (first ∷ rest) ≡ (eqb first x || has x rest)
+unfolding has
+has_first _ _ _ = refl
+
+pub has_none : (x : ℕ) → has x [] ≡ false
+unfolding has
+has_none _ = refl
+
+pub has_append : (x : ℕ) (front back : List ℕ) → has x (front ++ back) ≡ (has x front || has x back)
+has_append x [] back = grind only (has_none x)
+has_append x (first ∷ front) back =
+    grind only (has_first x first (front ++ back), has_first x first front, has_append x front back)
+
+pub distinct : List ℕ → Bool
+distinct [] = true
+distinct (x ∷ rest) = not (has x rest) && distinct rest
+
+pub distinct_first : (x : ℕ) (rest : List ℕ) → distinct (x ∷ rest) ≡ (not (has x rest) && distinct rest)
+unfolding distinct
+distinct_first _ _ = refl
+
+pub distinct_none : distinct [] ≡ true
+unfolding distinct
+distinct_none = refl
+
+pub length_of_set : (list : List ℕ) (at x : ℕ) → length (set list at x) ≡ length list
+length_of_set [] _ _ = refl
+length_of_set (_ ∷ _) zero _ = refl
+length_of_set (_ ∷ rest) (suc at) x = ap suc (length_of_set rest at x)
+
+pub entry : (draw : List ℕ) (at otherwise : ℕ) → at < length draw → get_elem? draw at ≡ some (get_or draw at otherwise)
+entry [] _ _ below = absurd (omega only below)
+entry (_ ∷ _) zero _ _ = refl
+entry (_ ∷ rest) (suc at) otherwise below = entry rest at otherwise (omega only below)
+
+set_below : (limit : ℕ) (list : List ℕ) (at x : ℕ)
+    → x < limit → twin.all_below limit list ≡ true → twin.all_below limit (set list at x) ≡ true
+set_below _ [] _ _ _ _ = refl
+set_below _ (_ ∷ _) zero _ fits below = grind only (fits, below)
+set_below limit (_ ∷ rest) (suc at) x fits below =
+    grind only (below, set_below limit rest at x fits (grind only below))
+
+or_below : (limit : ℕ) (list : List ℕ) (at otherwise : ℕ)
+    → otherwise < limit → twin.all_below limit list ≡ true → get_or list at otherwise < limit
+or_below _ [] _ _ fits _ = fits
+or_below _ (_ ∷ _) zero _ _ below = grind only below
+or_below limit (_ ∷ rest) (suc at) otherwise fits below =
+    or_below limit rest at otherwise fits (grind only below)
+
+-- ---- Taking the first who passes
+
+pub record Taken (test : ℕ → Bool) (left : List ℕ) (giver : ℕ) (rest : List ℕ) : Type 0 where
+  pub passes : test giver ≡ true
+  pub shorter : length left ≡ suc (length rest)
+  pub same_has : (x : ℕ) → has x left ≡ (eqb giver x || has x rest)
+  pub same_all : (other : ℕ → Bool) → all other left ≡ (other giver && all other rest)
+  pub same_distinct : distinct left ≡ (not (has giver rest) && distinct rest)
+
+pub taken : (test : ℕ → Bool) (left : List ℕ) {giver : ℕ} {rest : List ℕ}
+    → twin.take_first test left ≡ some (giver, rest) → Taken test left giver rest
+taken _ [] found = absurd (grind only found)
+taken test (x ∷ more) {giver} {rest} found = elim (which (test x)) [
+  | inl passed ↦
+      let is_x : x ≡ giver = grind only (found, passed) in
+      let is_more : more ≡ rest = grind only (found, passed) in
+      record {
+        passes = grind only (passed, is_x);
+        shorter = grind only is_more;
+        same_has = λ y. grind only (has_first y x more, is_x, is_more);
+        same_all = λ other. grind only (is_x, is_more);
+        same_distinct = grind only (distinct_first x more, is_x, is_more);
+      }
+  | inr failed ↦ elim (seen (twin.take_first test more)) [
+    | inl nothing ↦ absurd (grind only (found, failed, nothing))
+    | inr (it, is) ↦
+        let later = taken test more {giver = it.0} {rest = it.1} is in
+        let is_giver : it.0 ≡ giver = grind only (found, failed, is) in
+        let is_rest : x ∷ it.1 ≡ rest = grind only (found, failed, is) in
+        record {
+          passes = grind only (later.passes, is_giver);
+          shorter = grind only (later.shorter, is_rest);
+          same_has = λ y. grind only
+            (has_first y x more, has_first y x it.1, later.same_has y, is_giver, is_rest);
+          same_all = λ other. grind only (later.same_all other, is_giver, is_rest);
+          same_distinct = grind only
+            (distinct_first x more, distinct_first x it.1, later.same_distinct, later.same_has x,
+              has_first it.0 x it.1, is_giver, is_rest);
+        }
+  ]
+]
+
+pub nobody_passes : (test : ℕ → Bool) (left : List ℕ)
+    → twin.take_first test left ≡ none → (x : ℕ) → has x left ≡ true → test x ≡ false
+nobody_passes _ [] _ x inside = absurd (grind only (inside, has_none x))
+nobody_passes test (first ∷ rest) nothing x inside = elim (which (test first)) [
+  | inl passed ↦ absurd (grind only (nothing, passed))
+  | inr failed ↦ elim (seen (twin.take_first test rest)) [
+    | inl later ↦ elim (which (has x rest)) [
+      | inl further ↦ nobody_passes test rest later x further
+      | inr here ↦ grind only (inside, here, failed, has_first x first rest)
+    ]
+    | inr (it, is) ↦ absurd (grind only (nothing, failed, is))
+  ]
+]
+
+-- ---- One search
+
+mod _ (may_give : (giver receiver : ℕ) → Bool) (nobody : ℕ) where
+  abbrev try : (fuel receiver : ℕ) (left draw : List ℕ) → List ℕ × Option (List ℕ)
+  try = twin.place may_give nobody
+
+  abbrev first : (receiver : ℕ) (left : List ℕ) → Option (ℕ × List ℕ)
+  first receiver left = twin.take_first (λ giver. may_give giver receiver) left
+
+  -- The four ways it can go
+  pub data Way (fuel receiver : ℕ) (left draw after : List ℕ) (result : Option (List ℕ)) : Type 0 where
+    nobody_left : first receiver left ≡ none → after ≡ left → result ≡ none
+        → Way fuel receiver left draw after result
+    was_free : (giver : ℕ) (rest : List ℕ)
+        → first receiver left ≡ some (giver, rest)
+        → get_or draw giver nobody ≡ nobody
+        → after ≡ rest
+        → result ≡ some (set draw giver receiver)
+        → Way fuel receiver left draw after result
+    swapped : (giver : ℕ) (rest moved : List ℕ)
+        → first receiver left ≡ some (giver, rest)
+        → eqb (get_or draw giver nobody) nobody ≡ false
+        → try fuel (get_or draw giver nobody) rest draw ≡ (after, some moved)
+        → result ≡ some (set moved giver receiver)
+        → Way fuel receiver left draw after result
+    asked_on : (giver : ℕ) (rest between : List ℕ)
+        → first receiver left ≡ some (giver, rest)
+        → eqb (get_or draw giver nobody) nobody ≡ false
+        → try fuel (get_or draw giver nobody) rest draw ≡ (between, none)
+        → try fuel receiver between draw ≡ (after, result)
+        → Way fuel receiver left draw after result
+
+  pub way : (fuel receiver : ℕ) (left draw : List ℕ) {after : List ℕ} {result : Option (List ℕ)}
+      → try (suc fuel) receiver left draw ≡ (after, result)
+      → Way fuel receiver left draw after result
+  way fuel receiver left draw {after} {result} is = elim (seen (first receiver left)) [
+    | inl nothing ↦ nobody_left nothing (grind only (is, nothing)) (grind only (is, nothing))
+    | inr ((giver, rest), found) ↦ elim (which (eqb (get_or draw giver nobody) nobody)) [
+      | inl free ↦
+          was_free giver rest found (grind only free) (grind only (is, found, free))
+            (grind only (is, found, free))
+      | inr held ↦ elim (seen (try fuel (get_or draw giver nobody) rest draw).1) [
+        | inl stuck ↦
+            asked_on giver rest (try fuel (get_or draw giver nobody) rest draw).0 found held
+              (grind only stuck) (grind only (is, found, held, stuck))
+        | inr (moved, worked) ↦
+            swapped giver rest moved found held (grind only (is, found, held, worked))
+              (grind only (is, found, held, worked))
+      ]
+    ]
+  ]
+
+-- ---- Who is left
+
+pub record Smaller (left after : List ℕ) : Type 0 where
+  pub shorter : length after ≤ length left
+  pub inside : (x : ℕ) → has x after ≡ true → has x left ≡ true
+  pub still_all : (test : ℕ → Bool) → all test left ≡ true → all test after ≡ true
+  pub still_distinct : distinct left ≡ true → distinct after ≡ true
+
+not_smaller : (left : List ℕ) → Smaller left left
+not_smaller left = record {
+  shorter = omega;
+  inside = λ _ it. it;
+  still_all = λ _ it. it;
+  still_distinct = λ it. it;
+}
+
+pub smaller_yet : {left between after : List ℕ} → Smaller left between → Smaller between after → Smaller left after
+smaller_yet one two = record {
+  shorter = omega only (one.shorter, two.shorter);
+  inside = λ x it. one.inside x (two.inside x it);
+  still_all = λ test it. two.still_all test (one.still_all test it);
+  still_distinct = λ it. two.still_distinct (one.still_distinct it);
+}
+
+pub without_giver : {test : ℕ → Bool} {left : List ℕ} {giver : ℕ} {rest : List ℕ}
+    → Taken test left giver rest → Smaller left rest
+without_giver took = record {
+  shorter = omega only took.shorter;
+  inside = λ x it. grind only (took.same_has x, it);
+  still_all = λ test it. grind only (took.same_all test, it);
+  still_distinct = λ it. grind only (took.same_distinct, it);
+}
+
+mod _ (may_give : (giver receiver : ℕ) → Bool) (nobody : ℕ) where
+  abbrev search : (fuel receiver : ℕ) (left draw : List ℕ) → List ℕ × Option (List ℕ)
+  search = twin.place may_give nobody
+
+  abbrev gives_to : (receiver giver : ℕ) → Bool
+  gives_to receiver giver = may_give giver receiver
+
+  pub smaller : (fuel receiver : ℕ) (left draw : List ℕ) {after : List ℕ} {result : Option (List ℕ)}
+      → search fuel receiver left draw ≡ (after, result) → Smaller left after
+  smaller zero _ left _ is = subst (Smaller left) (ap (λ it. it.0) is) (not_smaller left)
+  smaller (suc fuel) receiver left draw {after} is = elim (way may_give nobody fuel receiver left draw is) [
+    | nobody_left _ same _ ↦ subst (Smaller left) (sym same) (not_smaller left)
+    | was_free giver rest found _ same _ ↦
+        subst (Smaller left) (sym same) (without_giver (taken (gives_to receiver) left found))
+    | swapped giver rest moved found _ inner _ ↦
+        smaller_yet (without_giver (taken (gives_to receiver) left found))
+          (smaller fuel (get_or draw giver nobody) rest draw inner)
+    | asked_on giver rest between found _ inner outer ↦
+        smaller_yet (without_giver (taken (gives_to receiver) left found))
+          (smaller_yet (smaller fuel (get_or draw giver nobody) rest draw inner)
+            (smaller fuel receiver between draw outer))
+  ]
+
+  -- ---- Any fuel of at least `length left` is enough
+
+  pub enough : (one other receiver : ℕ) (left draw : List ℕ)
+      → length left ≤ one → length left ≤ other
+      → search one receiver left draw ≡ search other receiver left draw
+  enough zero zero _ _ _ _ _ = refl
+  enough zero (suc _) _ [] _ _ _ = refl
+  enough zero (suc _) _ (_ ∷ _) _ short _ = absurd (omega only short)
+  enough (suc _) zero _ [] _ _ _ = refl
+  enough (suc _) zero _ (_ ∷ _) _ _ short = absurd (omega only short)
+  enough (suc one) (suc other) receiver left draw short short' =
+      elim (seen (twin.take_first (gives_to receiver) left)) [
+        | inl nothing ↦ grind only nothing
+        | inr ((giver, rest), found) ↦ elim (which (eqb (get_or draw giver nobody) nobody)) [
+          | inl free ↦ grind only (found, free)
+          | inr held ↦
+              let before = get_or draw giver nobody in
+              let took = taken (gives_to receiver) left found in
+              let inner : search one before rest draw ≡ search other before rest draw =
+                enough one other before rest draw (omega only (short, took.shorter))
+                  (omega only (short', took.shorter)) in
+              let less = smaller one before rest draw {after = (search one before rest draw).0}
+                {result = (search one before rest draw).1} refl in
+              let outer = enough one other receiver (search one before rest draw).0 draw
+                (omega only (short, took.shorter, less.shorter))
+                (omega only (short', took.shorter, less.shorter)) in
+              elim (seen (search one before rest draw).1) [
+                | inl stuck ↦ grind only (found, held, inner, outer, stuck)
+                | inr (moved, worked) ↦ grind only (found, held, inner, worked)
+              ]
+        ]
+      ]
+
+  -- ---- A success
+
+  pub same_length : (fuel receiver : ℕ) (left draw : List ℕ) {after moved : List ℕ}
+      → search fuel receiver left draw ≡ (after, some moved) → length moved ≡ length draw
+  same_length zero _ _ _ is = absurd (grind only is)
+  same_length (suc fuel) receiver left draw is = elim (way may_give nobody fuel receiver left draw is) [
+    | nobody_left _ _ none_is ↦ absurd (grind only none_is)
+    | was_free giver rest _ _ _ same ↦ grind only (same, length_of_set draw giver receiver)
+    | swapped giver rest between _ _ inner same ↦
+        grind only (same, length_of_set between giver receiver,
+          same_length fuel (get_or draw giver nobody) rest draw inner)
+    | asked_on giver rest between _ _ _ outer ↦ same_length fuel receiver between draw outer
+  ]
+
+  pub still_below : (limit fuel receiver : ℕ) (left draw : List ℕ) {after moved : List ℕ}
+      → nobody < limit
+      → receiver < limit
+      → twin.all_below limit draw ≡ true
+      → search fuel receiver left draw ≡ (after, some moved)
+      → twin.all_below limit moved ≡ true
+  still_below _ zero _ _ _ _ _ _ is = absurd (grind only is)
+  still_below limit (suc fuel) receiver left draw some_room fits below is =
+      elim (way may_give nobody fuel receiver left draw is) [
+        | nobody_left _ _ none_is ↦ absurd (grind only none_is)
+        | was_free giver rest _ _ _ same ↦ grind only (same, set_below limit draw giver receiver fits below)
+        | swapped giver rest between _ _ inner same ↦
+            let first = still_below limit fuel (get_or draw giver nobody) rest draw some_room
+              (or_below limit draw giver nobody some_room below) below inner in
+            grind only (same, set_below limit between giver receiver fits first)
+        | asked_on giver rest between _ _ _ outer ↦
+            still_below limit fuel receiver between draw some_room fits below outer
+      ]
+
+  -- Each entry that is filled is an allowed one.
+  abbrev pub Allowed : List ℕ → Type 0
+  Allowed draw = (giver receiver : ℕ) → get_elem? draw giver ≡ some receiver
+      → eqb receiver nobody ≡ false → may_give giver receiver ≡ true
+
+  pub record Served (receiver : ℕ) (left draw moved : List ℕ) : Type 0 where
+    -- One empty entry is filled, and that is the only change but for order.
+    pub moves : Permᴰ (nobody ∷ moved) (receiver ∷ draw)
+    pub keeps : (giver : ℕ) → has giver left ≡ false → get_elem? moved giver ≡ get_elem? draw giver
+    pub allowed : Allowed moved
+
+  -- The giver found takes the receiver, in a draw where they hold `before`.
+  give : (receiver giver before : ℕ) (draw : List ℕ)
+      → get_elem? draw giver ≡ some before
+      → may_give giver receiver ≡ true
+      → Allowed draw
+      → Allowed (set draw giver receiver)
+  give receiver giver before draw _ may allowed i x found filled = elim (at_set draw giver i receiver found) [
+    | inl (is_giver, is_receiver) ↦ grind only (is_giver, is_receiver, may)
+    | inr (_, other) ↦ allowed i x other filled
+  ]
+
+  pub served : (fuel receiver : ℕ) (left draw : List ℕ) {after moved : List ℕ}
+      → distinct left ≡ true
+      → all (λ x. ltb x (length draw)) left ≡ true
+      → Allowed draw
+      → search fuel receiver left draw ≡ (after, some moved)
+      → Served receiver left draw moved
+  served zero _ _ _ _ _ _ is = absurd (grind only is)
+  served (suc fuel) receiver left draw {after} {moved} once below allowed is =
+      elim (way may_give nobody fuel receiver left draw is) [
+        | nobody_left _ _ none_is ↦ absurd (grind only none_is)
+        | was_free giver rest found free _ same ↦
+            let took = taken (gives_to receiver) left found in
+            let inside : giver < length draw = grind only (took.same_all (λ x. ltb x (length draw)), below) in
+            let at : get_elem? draw giver ≡ some nobody =
+              entry draw giver nobody inside ∙ ap some free in
+            let is_moved : set draw giver receiver ≡ moved = grind only same in
+            subst (Served receiver left draw) is_moved (record {
+              moves = set_moves draw giver receiver at;
+              keeps = λ i outside.
+                  at_set_other draw giver i receiver λ e. grind only (took.same_has i, outside, e);
+              allowed = give receiver giver nobody draw at took.passes allowed;
+            })
+        | swapped giver rest between found held inner same ↦
+            let before = get_or draw giver nobody in
+            let took = taken (gives_to receiver) left found in
+            let inside : giver < length draw = grind only (took.same_all (λ x. ltb x (length draw)), below) in
+            let once_rest : distinct rest ≡ true = grind only (took.same_distinct, once) in
+            let below_rest : all (λ x. ltb x (length draw)) rest ≡ true =
+              grind only (took.same_all (λ x. ltb x (length draw)), below) in
+            let first = served fuel before rest draw once_rest below_rest allowed inner in
+            let gone : has giver rest ≡ false = grind only (took.same_distinct, once) in
+            let at : get_elem? between giver ≡ some before =
+              first.keeps giver gone ∙ entry draw giver nobody inside in
+            let is_moved : set between giver receiver ≡ moved = grind only same in
+            subst (Served receiver left draw) is_moved (record {
+              moves = without_first {x = before}
+                  (Permᴰ.trans (Permᴰ.swap refl refl)
+                    (Permᴰ.trans (Permᴰ.cons refl (set_moves between giver receiver at))
+                      (Permᴰ.trans (Permᴰ.swap refl refl)
+                        (Permᴰ.trans (Permᴰ.cons refl first.moves) (Permᴰ.swap refl refl)))));
+              keeps = λ i outside.
+                  at_set_other between giver i receiver (λ e. grind only (took.same_has i, outside, e))
+                  ∙ first.keeps i (grind only (took.same_has i, outside));
+              allowed = give receiver giver before between at took.passes first.allowed;
+            })
+        | asked_on giver rest between found held inner outer ↦
+            let took = taken (gives_to receiver) left found in
+            let less = smaller_yet (without_giver took)
+              (smaller fuel (get_or draw giver nobody) rest draw inner) in
+            let later = served fuel receiver between draw (less.still_distinct once)
+              (less.still_all (λ x. ltb x (length draw)) below) allowed outer in
+            record {
+              moves = later.moves;
+              keeps = λ i outside. later.keeps i (elim (which (has i between)) [
+                | inl there ↦ absurd (grind only (less.inside i there, outside))
+                | inr absent ↦ absent
+              ]);
+              allowed = later.allowed;
+            }
+      ]
+
+  -- ---- A failure
+
+  -- `held` is the receiver and all whom the givers who were asked have. Nobody still left may give to any of them.
+  pub record Stuck (receiver : ℕ) (left draw after : List ℕ) : Type 0 where
+    pub held : List ℕ
+    pub has_receiver : has receiver held ≡ true
+    pub not_nobody : has nobody held ≡ false
+    pub asked : (giver : ℕ) → has giver left ≡ true
+        → (has giver after ≡ true) ⊎ (has (get_or draw giver nobody) held ≡ true)
+    pub refused : (giver x : ℕ) → has giver after ≡ true → has x held ≡ true → may_give giver x ≡ false
+
+  only_one : (x y : ℕ) → has x [ y ] ≡ eqb y x
+  only_one x y = grind only (has_first x y [], has_none x)
+
+  pub stuck : (fuel receiver : ℕ) (left draw : List ℕ) {after : List ℕ}
+      → length left ≤ fuel
+      → eqb receiver nobody ≡ false
+      → search fuel receiver left draw ≡ (after, none)
+      → Stuck receiver left draw after
+  stuck zero receiver (_ ∷ _) _ short _ _ = absurd (omega only short)
+  stuck zero receiver [] draw {after} _ real is =
+      let is_after : [] ≡ after = ap (λ it. it.0) is in
+      record {
+        held = [ receiver ];
+        has_receiver = grind only (only_one receiver receiver);
+        not_nobody = grind only (only_one nobody receiver, real);
+        asked = λ giver inside. absurd (grind only (inside, has_none giver));
+        refused = λ giver x inside _. absurd (grind only (inside, is_after, has_none giver));
+      }
+  stuck (suc fuel) receiver left draw {after} short real is =
+      elim (way may_give nobody fuel receiver left draw is) [
+        | nobody_left nothing same _ ↦ record {
+            held = [ receiver ];
+            has_receiver = grind only (only_one receiver receiver);
+            not_nobody = grind only (only_one nobody receiver, real);
+            asked = λ giver inside. inl (grind only (inside, same));
+            refused = λ giver x inside is_held.
+                grind only (nobody_passes (gives_to receiver) left nothing giver (grind only (inside, same)),
+                  only_one x receiver, is_held);
+          }
+        | was_free _ _ _ _ _ some_is ↦ absurd (grind only some_is)
+        | swapped _ _ _ _ _ _ some_is ↦ absurd (grind only some_is)
+        | asked_on giver rest between found held inner outer ↦
+            let before = get_or draw giver nobody in
+            let took = taken (gives_to receiver) left found in
+            let less = smaller fuel before rest draw inner in
+            let least = smaller fuel receiver between draw outer in
+            let one = stuck fuel before rest draw (omega only (short, took.shorter)) held inner in
+            let two = stuck fuel receiver between draw (omega only (short, took.shorter, less.shorter)) real outer in
+            record {
+              held = one.held ++ two.held;
+              has_receiver = grind only (has_append receiver one.held two.held, two.has_receiver);
+              not_nobody = grind only (has_append nobody one.held two.held, one.not_nobody, two.not_nobody);
+              asked = λ i inside. elim (which (eqb giver i)) [
+                | inl is_giver ↦
+                    let same : giver ≡ i = grind only is_giver in
+                    inr (grind only (has_append before one.held two.held, one.has_receiver, same))
+                | inr other ↦ elim (one.asked i (grind only (took.same_has i, inside, other))) [
+                  | inl there ↦ elim (two.asked i there) [
+                    | inl still ↦ inl still
+                    | inr holds ↦
+                        inr (grind only (has_append (get_or draw i nobody) one.held two.held, holds))
+                  ]
+                  | inr holds ↦ inr (grind only (has_append (get_or draw i nobody) one.held two.held, holds))
+                ]
+              ];
+              refused = λ i x inside is_held. elim (which (has x one.held)) [
+                | inl in_one ↦ one.refused i x (least.inside i inside) in_one
+                | inr absent ↦
+                    two.refused i x inside (grind only (has_append x one.held two.held, is_held, absent))
+              ];
+            }
+      ]

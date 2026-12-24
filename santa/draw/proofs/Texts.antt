@@ -1,0 +1,114 @@
+-- Bounds, the lines of a list, and the envelope.
+from RattleGenerated.Prelude use ThisTarget
+mod Texts ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, has_some
+from Rattle.core.specs.Sequences.Search use starts_with
+use Rattle.draw.specs as specs
+use Rattle.draw.specs.Choose as twin
+use Rattle.draw.specs.Words as words
+from RattleLanguage.Options use all, any, bind, only_if
+from Rattle.draw.crate.proofs.Search use all_at, split_whole
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_elem?, get_or, length, take
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub below_at : (limit : ℕ) (list : List ℕ) (at : ℕ) {x : ℕ}
+    → twin.all_below limit list ≡ true → get_elem? list at ≡ some x → x < limit
+below_at limit list at below found = grind only (all_at (λ x. ltb x limit) list at below found)
+
+insert_length : (list : List ℕ) (x at : ℕ) → length (take at list ++ x ∷ drop at list) ≡ suc (length list)
+insert_length [] _ zero = refl
+insert_length [] _ (suc _) = refl
+insert_length (_ ∷ _) _ zero = refl
+insert_length (_ ∷ rest) x (suc at) = ap suc (insert_length rest x at)
+
+pub shuffled_length : (n state : ℕ) → length (twin.shuffled n state).0 ≡ n
+shuffled_length zero _ = refl
+shuffled_length (suc n) state =
+    insert_length (twin.shuffled n state).0 n _ ∙ ap suc (shuffled_length n state)
+
+pub order_length : (n state : ℕ) {order : List ℕ} {next : ℕ}
+    → (order, next) ≡ twin.shuffled n state → length order ≡ n
+order_length n state same = ap (λ it. length it.0) same ∙ shuffled_length n state
+
+-- ---- Lines
+
+pub split_some : (separator : ℕ) (text : List ℕ) → leb 1 (length (specs.split separator text)) ≡ true
+split_some _ [] = refl
+split_some separator (x ∷ rest) = grind (split_some separator rest)
+
+-- With one piece, there was no separator.
+pub split_one : (separator : ℕ) (text : List ℕ) {piece : List ℕ}
+    → specs.split separator text ≡ [ piece ] → piece ≡ text
+split_one _ [] one = grind only one
+split_one separator (x ∷ rest) {piece} one =
+    by_rest (λ last is. split_one separator rest {piece = last} is) (specs.split separator rest) refl
+  where
+    by_rest : ((last : List ℕ) → specs.split separator rest ≡ [ last ] → last ≡ rest)
+        → (pieces : List (List ℕ)) → specs.split separator rest ≡ pieces → piece ≡ x ∷ rest
+    by_rest _ [] is = absurd (grind (is, split_some separator rest))
+    by_rest later (first ∷ []) is = grind (is, one, later first is)
+    by_rest _ (first ∷ second ∷ more) is = absurd (grind (is, one))
+
+no_comma : (text : List ℕ)
+    → any (λ byte. eqb byte 44) text ≡ false → all (λ x. not (eqb x 44)) text ≡ true
+no_comma [] _ = refl
+no_comma (x ∷ rest) free = grind only (free, no_comma rest (grind only free))
+
+pub pair_taken : (after : List ℕ)
+    → starts_with eqb after [ 32 ] ≡ true
+    → specs.is_name (drop 1 after) ≡ true
+    → specs.split 44 after ≡ [ after ]
+pair_taken [] spaced _ = absurd (grind only spaced)
+pair_taken (x ∷ rest) spaced named =
+    split_whole 44 (x ∷ rest) (grind (spaced, named, no_comma rest (grind only named)))
+
+pub pair_refused : (group : specs.Group) (one after : List ℕ)
+    → (specs.is_name one && starts_with eqb after [ 32 ] && specs.is_name (drop 1 after)) ≡ false
+    → specs.with_pair group (one ∷ specs.split 44 after) ≡ none
+pair_refused group one after refused = by_pieces (specs.split 44 after) refl
+  where
+    by_pieces : (pieces : List (List ℕ)) → specs.split 44 after ≡ pieces
+        → specs.with_pair group (one ∷ pieces) ≡ none
+    by_pieces [] _ = refl
+    by_pieces (piece ∷ []) is = grind (refused, split_one 44 after is)
+    by_pieces (_ ∷ _ ∷ _) _ = refl
+
+-- ---- The envelope
+
+pub envelope_next : (group : specs.Group) (name : List ℕ) (people : List (List ℕ)) (draw : List ℕ) (at : ℕ)
+    {person : List ℕ} {receiver : ℕ}
+    → get_elem? people at ≡ some person
+    → get_elem? draw at ≡ some receiver
+    → specs.envelope group name (drop at people) (drop at draw)
+      ≡ cond (specs.same person name) (words.you_drew name (specs.name_at group receiver)) []
+        ++ specs.envelope group name (drop (at + 1) people) (drop (at + 1) draw)
+envelope_next group name people draw at one other =
+    λ i. specs.envelope group name (drop_next people at one i) (drop_next draw at other i)
+
+pub envelope_skip : (group : specs.Group) (name : List ℕ) (people : List (List ℕ)) (draw : List ℕ) (at : ℕ)
+    {person : List ℕ}
+    → get_elem? people at ≡ some person
+    → at < length draw
+    → specs.same person name ≡ false
+    → specs.envelope group name (drop at people) (drop at draw)
+      ≡ specs.envelope group name (drop (at + 1) people) (drop (at + 1) draw)
+envelope_skip group name people draw at one below differs =
+    let (receiver, other) = has_some draw at below in
+    grind only (envelope_next group name people draw at one other, differs)
+
+drop_short : (people : List (List ℕ)) (at : ℕ) → length people ≤ at → drop at people ≡ []
+drop_short [] zero _ = refl
+drop_short [] (suc _) _ = refl
+drop_short (_ ∷ _) zero short = absurd (omega only short)
+drop_short (_ ∷ people) (suc at) short = drop_short people at (omega only short)
+
+pub envelope_end : (group : specs.Group) (name : List ℕ) (people : List (List ℕ)) (draw : List ℕ) (at : ℕ)
+    → length people ≤ at → specs.envelope group name (drop at people) (drop at draw) ≡ []
+envelope_end group name people draw at short =
+    ap (λ it. specs.envelope group name it (drop at draw)) (drop_short people at short)

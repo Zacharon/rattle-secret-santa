@@ -1,0 +1,38 @@
+-- From what `next_bytes` gave, three times, to what the command line asked.
+from RattleGenerated.Prelude use ThisTarget
+mod Asked ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.draw.specs use Ends, Group
+from Rattle.std.specs.System.Env use Takes, bytes_of
+from RattleOwnership.References use RefValue
+from native.List use drop
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+after_program : (asked one : List (List ℕ)) (program : Option (RefValue (List ℕ)))
+    → Takes asked (bytes_of program) one → drop 1 asked ≡ one
+after_program _ one none (nothing, nobody) = ap (drop 1) nothing ∙ sym nobody
+after_program _ one (some _) takes = ap (drop 1) takes
+
+pub answered : (asked one two three : List (List ℕ)) (program first second : Option (RefValue (List ℕ)))
+    {status : ℕ} {output : List ℕ} {group : Option Group}
+    → Takes asked (bytes_of program) one
+    → Takes one (bytes_of first) two
+    → Takes two (bytes_of second) three
+    → (first ≡ none → Ends [] status output group)
+    → ((name : RefValue (List ℕ)) → first ≡ some name → second ≡ none → Ends [ name.now ] status output group)
+    → ((name other : RefValue (List ℕ)) (rest : List (List ℕ)) → first ≡ some name → second ≡ some other
+        → Ends (name.now ∷ other.now ∷ rest) status output group)
+    → Ends (drop 1 asked) status output group
+answered asked one two three program none second {status} {output} {group} takes (nothing, _) _ if_none _ _ =
+    subst (λ it. Ends it status output group) (sym (after_program asked one program takes ∙ nothing)) (if_none refl)
+answered asked one two three program (some name) none {status} {output} {group} takes begins (nothing, _) _ if_one _ =
+    subst (λ it. Ends it status output group)
+      (sym (after_program asked one program takes ∙ begins ∙ ap (λ it. name.now ∷ it) nothing))
+      (if_one name refl refl)
+answered asked one two three program (some name) (some other) {status} {output} {group} takes begins goes_on _ _ if_more =
+    subst (λ it. Ends it status output group)
+      (sym (after_program asked one program takes ∙ begins ∙ ap (λ it. name.now ∷ it) goes_on))
+      (if_more name other three refl refl)

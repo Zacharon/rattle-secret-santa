@@ -1,0 +1,362 @@
+-- The whole draw: it is fair, and with no draw there is no fair one.
+from RattleGenerated.Prelude use ThisTarget
+mod Drawing ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, without_first
+from Rattle.draw.crate.proofs.Asking use
+    Allowed, Served, Stuck, distinct, distinct_first, distinct_none, entry, has, has_first, has_none, seen, served, stuck, which
+from Rattle.draw.crate.proofs.Texts use below_at
+use Rattle.draw.specs as specs
+use Rattle.draw.specs.Choose as twin
+from RattleLanguage.Options use all, any, bind
+from native.Bool use eqb, ltb
+from native.List use Perm-length-eq, drop, get_elem?, get_or, length, replicate, take
+from std.Bool use Bool, Bool-set, cond, false, not, true, ◌&&◌, ◌||◌
+from std.HLevel use ⊥_prop
+from std.List use List, Perm, Permᴰ, [], foldl, ◌++◌, ◌∷◌
+use std.List.Permᴰ
+from std.Logic use inl, inr, ∥∥₁_elim, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- What an order can't change
+
+pub perm_all : (test : ℕ → Bool) {one other : List ℕ} → Permᴰ one other → all test one ≡ all test other
+perm_all _ Permᴰ.nil = refl
+perm_all test (Permᴰ.cons heads tails) = grind only (heads, perm_all test tails)
+perm_all _ (Permᴰ.swap down up) = grind only (down, up)
+perm_all test (Permᴰ.trans first second) = perm_all test first ∙ perm_all test second
+
+pub perm_has : (x : ℕ) {one other : List ℕ} → Permᴰ one other → has x one ≡ has x other
+perm_has _ Permᴰ.nil = refl
+perm_has x (Permᴰ.cons {a} {b} {l₁} {l₂} heads tails) =
+    grind only (heads, perm_has x tails, has_first x a l₁, has_first x b l₂)
+perm_has x (Permᴰ.swap {a} {b} {a'} {b'} {l} down up) =
+    grind only (down, up, has_first x a (b ∷ l), has_first x b l, has_first x a' (b' ∷ l), has_first x b' l)
+perm_has x (Permᴰ.trans first second) = perm_has x first ∙ perm_has x second
+
+pub perm_distinct : {one other : List ℕ} → Permᴰ one other → distinct one ≡ distinct other
+perm_distinct Permᴰ.nil = refl
+perm_distinct (Permᴰ.cons {a} {b} {l₁} {l₂} heads tails) =
+    grind only (heads, perm_distinct tails, perm_has a tails, distinct_first a l₁, distinct_first b l₂)
+perm_distinct (Permᴰ.swap {a} {b} {a'} {b'} {l} down up) =
+    grind only (down, up, distinct_first a (b ∷ l), distinct_first b l, distinct_first a' (b' ∷ l),
+      distinct_first b' l, has_first a b l, has_first a' b' l)
+perm_distinct (Permᴰ.trans first second) = perm_distinct first ∙ perm_distinct second
+
+pub perm_length : {one other : List ℕ} → Permᴰ one other → length one ≡ length other
+perm_length moves = Perm-length-eq ∣ moves ∣₁
+
+-- How many pass
+pub hits : (ℕ → Bool) → List ℕ → ℕ
+hits _ [] = 0
+hits test (x ∷ rest) = cond (test x) (suc (hits test rest)) (hits test rest)
+
+hits_first : (test : ℕ → Bool) (x : ℕ) (rest : List ℕ)
+    → hits test (x ∷ rest) ≡ cond (test x) (suc (hits test rest)) (hits test rest)
+unfolding hits
+hits_first _ _ _ = refl
+
+hits_append : (test : ℕ → Bool) (front back : List ℕ)
+    → hits test (front ++ back) ≡ hits test front + hits test back
+unfolding hits
+hits_append _ [] _ = omega
+hits_append test (x ∷ front) back = elim (which (test x)) [
+  | inl passed ↦ grind only (passed, hits_append test front back)
+  | inr failed ↦ grind only (failed, hits_append test front back)
+]
+
+pub perm_hits : (test : ℕ → Bool) {one other : List ℕ} → Permᴰ one other → hits test one ≡ hits test other
+perm_hits _ Permᴰ.nil = refl
+perm_hits test (Permᴰ.cons {a} {b} {l₁} {l₂} heads tails) =
+    grind only (heads, perm_hits test tails, hits_first test a l₁, hits_first test b l₂)
+perm_hits test (Permᴰ.swap {a} {b} {a'} {b'} {l} down up) =
+    grind only (down, up, hits_first test a (b ∷ l), hits_first test b l, hits_first test a' (b' ∷ l),
+      hits_first test b' l)
+perm_hits test (Permᴰ.trans first second) = perm_hits test first ∙ perm_hits test second
+
+hits_nobody : (test : ℕ → Bool) (count nobody : ℕ) → test nobody ≡ false → hits test (replicate count nobody) ≡ 0
+unfolding hits replicate
+hits_nobody _ zero _ _ = refl
+hits_nobody test (suc count) nobody failed = grind only (failed, hits_nobody test count nobody failed)
+
+-- If each entry that passes in `one` has one that passes at the same place in `other`, then `other` has as many.
+hits_most : (test : ℕ → Bool) (nobody : ℕ) (one other : List ℕ)
+    → test nobody ≡ false
+    → ((at x : ℕ) → get_elem? one at ≡ some x → test x ≡ true → test (get_or other at nobody) ≡ true)
+    → hits test one ≤ hits test other
+unfolding hits
+hits_most _ _ [] _ _ _ = omega
+hits_most test nobody (x ∷ one) [] real each =
+    let later = hits_most test nobody one [] real
+      λ at y found passes. absurd (grind only (each (suc at) y found passes, real)) in
+    elim (which (test x)) [
+      | inl passed ↦ absurd (grind only (each 0 x refl passed, real))
+      | inr failed ↦ grind only (failed, later)
+    ]
+hits_most test nobody (x ∷ one) (y ∷ other) real each =
+    let later = hits_most test nobody one other real λ at z. each (suc at) z in
+    elim (which (test x)) [
+      | inl passed ↦ grind only (passed, each 0 x refl passed, later)
+      | inr failed ↦ elim (which (test y)) [
+        | inl more ↦ grind only (failed, more, later)
+        | inr less ↦ grind only (failed, less, later)
+      ]
+    ]
+
+-- ---- The positions, and the shuffle
+
+pub below_more : (limit : ℕ) (list : List ℕ)
+    → twin.all_below limit list ≡ true → twin.all_below (suc limit) list ≡ true
+below_more _ [] _ = refl
+below_more limit (x ∷ rest) below = grind only (below, below_more limit rest (grind only below))
+
+pub positions_below : (n : ℕ) → twin.all_below n (specs.positions n) ≡ true
+positions_below zero = refl
+positions_below (suc n) = grind only (below_more n (specs.positions n) (positions_below n))
+
+pub positions_length : (n : ℕ) → length (specs.positions n) ≡ n
+positions_length zero = refl
+positions_length (suc n) = ap suc (positions_length n)
+
+pub positions_has : (n x : ℕ) → has x (specs.positions n) ≡ ltb x n
+positions_has zero x = grind only (has_none x)
+positions_has (suc n) x = grind only (has_first x n (specs.positions n), positions_has n x)
+
+positions_distinct : (n : ℕ) → distinct (specs.positions n) ≡ true
+positions_distinct zero = distinct_none
+positions_distinct (suc n) =
+    grind only (distinct_first n (specs.positions n), positions_has n n, positions_distinct n)
+
+rejoin : (at : ℕ) (list : List ℕ) → take at list ++ drop at list ≡ list
+rejoin zero _ = refl
+rejoin (suc _) [] = refl
+rejoin (suc at) (x ∷ rest) = ap (λ it. x ∷ it) (rejoin at rest)
+
+pub shuffled_positions : (n state : ℕ) → Permᴰ (twin.shuffled n state).0 (specs.positions n)
+shuffled_positions zero _ = Permᴰ.nil
+shuffled_positions (suc n) state =
+    let earlier = (twin.shuffled n state).0 in
+    let at = twin.stir (twin.shuffled n state).1 0 / 2 ^ 32 % suc n in
+    Permᴰ.trans (Permᴰ.middle n (take at earlier) (drop at earlier))
+      (Permᴰ.cons refl (subst (λ it. Permᴰ it (specs.positions n)) (sym (rejoin at earlier)) (shuffled_positions n state)))
+
+-- ---- One receiver after another
+
+mod _ (may_give : (giver receiver : ℕ) → Bool) (n : ℕ) where
+  -- Everyone may be asked, once.
+  pub record Everyone (givers : List ℕ) : Type 0 where
+    pub once : distinct givers ≡ true
+    pub on_list : twin.all_below n givers ≡ true
+    pub all_there : (x : ℕ) → has x givers ≡ ltb x n
+
+  -- A draw that lacks just those receivers who are still to come
+  pub record Going (draw rest : List ℕ) : Type 0 where
+    pub full : length draw ≡ n
+    pub moves : Permᴰ (draw ++ rest) (specs.positions n ++ replicate (length rest) n)
+    pub allowed : Allowed may_give n draw
+    pub to_come : twin.all_below n rest ≡ true
+
+  one_more : (givers receivers draw : List ℕ) (receiver : ℕ) {after now : List ℕ}
+      → Everyone givers
+      → Going draw (receiver ∷ receivers)
+      → twin.place may_give n (length givers) receiver givers draw ≡ (after, some now)
+      → Going now receivers
+  unfolding replicate
+  one_more givers receivers draw receiver {after} {now} everyone going is =
+      let below : all (λ x. ltb x (length draw)) givers ≡ true =
+        ap (λ it. all (λ x. ltb x it) givers) going.full ∙ everyone.on_list in
+      let done : Served may_give n receiver givers draw now =
+        served may_give n (length givers) receiver givers draw everyone.once below going.allowed is in
+      let longer = perm_length done.moves in
+      record {
+        full = grind only (going.full, longer);
+        moves = without_first {x = n}
+            (Permᴰ.trans (Permᴰ.append_right receivers done.moves)
+              (Permᴰ.trans (Permᴰ.symm (Permᴰ.middle receiver draw receivers))
+                (Permᴰ.trans going.moves
+                  (Permᴰ.middle n (specs.positions n) (replicate (length receivers) n)))));
+        allowed = done.allowed;
+        to_come = grind only going.to_come;
+      }
+
+  pub all_served : (givers receivers draw : List ℕ) {final : List ℕ}
+      → Everyone givers
+      → Going draw receivers
+      → twin.place_all may_give n givers receivers draw ≡ some final
+      → Going final []
+  all_served _ [] draw _ going is =
+      let same : draw ≡ _ = grind only is in subst (λ it. Going it []) same going
+  all_served givers (receiver ∷ rest) draw {final} everyone going is =
+      let result = twin.place may_give n (length givers) receiver givers draw in
+      elim (seen result.1) [
+        | inl nothing ↦ absurd (grind only (is, nothing))
+        | inr (now, worked) ↦
+            all_served givers rest now everyone
+              (one_more givers rest draw receiver {after = result.0} everyone going (λ i. (result.0, worked i)))
+              (grind only (is, worked))
+      ]
+
+  -- If the search is stuck, then `held` are too many for those who may give to them.
+  too_many : (givers receivers draw : List ℕ) (receiver : ℕ) {after : List ℕ}
+      → Everyone givers
+      → Going draw (receiver ∷ receivers)
+      → Stuck may_give n receiver givers draw after
+      → (fair : List ℕ)
+      → Permᴰ fair (specs.positions n)
+      → ((giver x : ℕ) → get_elem? fair giver ≡ some x → may_give giver x ≡ true)
+      → ⊥
+  too_many givers receivers draw receiver everyone going is_stuck fair moves may =
+      let test : ℕ → Bool = λ x. has x is_stuck.held in
+      let long : length fair ≡ n = perm_length moves ∙ positions_length n in
+      let most : hits test fair ≤ hits test draw = hits_most test n fair draw is_stuck.not_nobody
+        λ giver x found wanted.
+          elim (is_stuck.asked giver (grind only (everyone.all_there giver, at_bound fair giver found, long))) [
+            | inl left_over ↦ absurd (grind only (is_stuck.refused giver x left_over wanted, may giver x found))
+            | inr holds ↦ holds
+          ] in
+      let in_fair = perm_hits test moves in
+      let in_draw = perm_hits test going.moves in
+      let split_left = hits_append test draw (receiver ∷ receivers) in
+      let split_right = hits_append test (specs.positions n) (replicate (length (receiver ∷ receivers)) n) in
+      let none_there = hits_nobody test (length (receiver ∷ receivers)) n is_stuck.not_nobody in
+      let one_there : hits test (receiver ∷ receivers) ≡ suc (hits test receivers) =
+        grind only (hits_first test receiver receivers, is_stuck.has_receiver) in
+      omega only (most, in_fair, in_draw, split_left, split_right, none_there, one_there)
+
+  pub none_fair : (givers receivers draw : List ℕ)
+      → Everyone givers
+      → Going draw receivers
+      → twin.place_all may_give n givers receivers draw ≡ none
+      → (fair : List ℕ)
+      → Permᴰ fair (specs.positions n)
+      → ((giver x : ℕ) → get_elem? fair giver ≡ some x → may_give giver x ≡ true)
+      → ⊥
+  none_fair _ [] draw _ _ is _ _ _ = grind only is
+  none_fair givers (receiver ∷ rest) draw everyone going is fair moves may =
+      let result = twin.place may_give n (length givers) receiver givers draw in
+      elim (seen result.1) [
+        | inl nothing ↦
+            too_many givers rest draw receiver everyone going
+              (stuck may_give n (length givers) receiver givers draw {after = result.0} omega
+                (grind only going.to_come) (λ i. (result.0, nothing i)))
+              fair moves may
+        | inr (now, worked) ↦
+            none_fair givers rest now everyone
+              (one_more givers rest draw receiver {after = result.0} everyone going (λ i. (result.0, worked i)))
+              (grind only (is, worked)) fair moves may
+      ]
+
+  -- ---- From the start
+
+  pub everyone_asked : (state : ℕ) → Everyone (twin.shuffled n state).0
+  everyone_asked state =
+      let moves = shuffled_positions n state in
+      record {
+        once = perm_distinct moves ∙ positions_distinct n;
+        on_list = perm_all (λ x. ltb x n) moves ∙ positions_below n;
+        all_there = λ x. perm_has x moves ∙ positions_has n x;
+      }
+
+  replicate_length : (count x : ℕ) → length (replicate count x) ≡ count
+  unfolding replicate
+  replicate_length zero _ = refl
+  replicate_length (suc count) x = ap suc (replicate_length count x)
+
+  only_nobody : (count giver x : ℕ) → get_elem? (replicate count n) giver ≡ some x → x ≡ n
+  unfolding replicate
+  only_nobody zero _ _ found = absurd (grind only found)
+  only_nobody (suc _) zero _ found = grind only found
+  only_nobody (suc count) (suc giver) x found = only_nobody count giver x found
+
+  swap_sides : (one other : List ℕ) → Permᴰ (one ++ other) (other ++ one)
+  swap_sides [] other = Permᴰ.symm (Permᴰ.append-nil other)
+  swap_sides (x ∷ one) other =
+      Permᴰ.trans (Permᴰ.cons refl (swap_sides one other)) (Permᴰ.symm (Permᴰ.middle x other one))
+
+  pub going_first : (state : ℕ) → Going (replicate n n) (twin.shuffled n state).0
+  going_first state =
+      let receivers = (twin.shuffled n state).0 in
+      let moves = shuffled_positions n state in
+      let long : length receivers ≡ n = perm_length moves ∙ positions_length n in
+      record {
+        full = replicate_length n n;
+        moves = subst (λ count. Permᴰ (replicate n n ++ receivers) (specs.positions n ++ replicate count n))
+            (sym long)
+            (Permᴰ.trans (swap_sides (replicate n n) receivers) (Permᴰ.append_right (replicate n n) moves));
+        allowed = λ giver x found real. absurd (grind only (only_nobody n giver x found, real));
+        to_come = perm_all (λ x. ltb x n) moves ∙ positions_below n;
+      }
+
+-- ---- What `choose` claims, about `specs.chosen` alone
+
+pub chosen_fair : (group : specs.Group) {draw : List ℕ} → specs.chosen group ≡ some draw → specs.Fair group draw
+unfolding replicate
+chosen_fair group {draw} is =
+    let n = length group.people in
+    let may = specs.may_give group in
+    let start = foldl twin.stir 0 group.seed in
+    let going = all_served may n (twin.shuffled n start).0 (twin.shuffled n (twin.shuffled n start).1).0
+      (replicate n n) (everyone_asked may n start) (going_first may n (twin.shuffled n start).1) is in
+    let moves : Permᴰ draw (specs.positions n) =
+      Permᴰ.trans (Permᴰ.symm (Permᴰ.append-nil draw))
+        (Permᴰ.trans going.moves (Permᴰ.append-nil (specs.positions n))) in
+    let below : twin.all_below n draw ≡ true = perm_all (λ x. ltb x n) moves ∙ positions_below n in
+    record {
+      once_each = ∣ moves ∣₁;
+      all_allowed = λ giver receiver found.
+          going.allowed giver receiver found (grind only (below_at n draw giver below found));
+    }
+
+pub chosen_none : (group : specs.Group) → specs.chosen group ≡ none → (draw : List ℕ) → ¬ (specs.Fair group draw)
+chosen_none group is draw fair =
+    let n = length group.people in
+    let may = specs.may_give group in
+    let start = foldl twin.stir 0 group.seed in
+    ∥∥₁_elim fair.once_each ⊥_prop λ moves.
+      none_fair may n (twin.shuffled n start).0 (twin.shuffled n (twin.shuffled n start).1).0
+        (replicate n n) (everyone_asked may n start) (going_first may n (twin.shuffled n start).1) is
+        draw moves fair.all_allowed
+
+-- ---- What `envelope` needs of a fair draw
+
+pub fair_length : (group : specs.Group) (draw : List ℕ) → specs.Fair group draw → length draw ≡ length group.people
+fair_length group draw fair =
+    Perm-length-eq fair.once_each ∙ positions_length (length group.people)
+
+pub fair_below : (group : specs.Group) (draw : List ℕ)
+    → specs.Fair group draw → twin.all_below (length group.people) draw ≡ true
+fair_below group draw fair =
+    ∥∥₁_elim fair.once_each (Bool-set (twin.all_below (length group.people) draw) true)
+      λ moves. perm_all (λ x. ltb x (length group.people)) moves ∙ positions_below (length group.people)
+
+-- ---- What `choose` needs along the way
+
+one_longer : (count x : ℕ) → replicate count x ++ [ x ] ≡ replicate (suc count) x
+unfolding replicate
+one_longer zero _ = refl
+one_longer (suc count) x = ap (λ it. x ∷ it) (one_longer count x)
+
+pub replicate_end : (count x : ℕ) → replicate count x ++ [ x ] ≡ replicate (count + 1) x
+replicate_end count x =
+    let is_next : suc count ≡ count + 1 = omega in one_longer count x ∙ ap (λ it. replicate it x) is_next
+
+pub nobody_length : (count x : ℕ) → length (replicate count x) ≡ count
+unfolding replicate
+nobody_length zero _ = refl
+nobody_length (suc count) x = ap suc (nobody_length count x)
+
+pub nobody_below : (count nobody : ℕ) → twin.all_below (nobody + 1) (replicate count nobody) ≡ true
+unfolding replicate
+nobody_below zero _ = refl
+nobody_below (suc count) nobody = grind only (nobody_below count nobody)
+
+pub order_below : (n state : ℕ) → twin.all_below n (twin.shuffled n state).0 ≡ true
+order_below n state = perm_all (λ x. ltb x n) (shuffled_positions n state) ∙ positions_below n
+
+pub one_placed : (may_give : (giver receiver : ℕ) → Bool) (n : ℕ) (givers rest draw : List ℕ) (receiver : ℕ)
+    {after now : List ℕ}
+    → twin.place may_give n (length givers) receiver givers draw ≡ (after, some now)
+    → twin.place_all may_give n givers (receiver ∷ rest) draw ≡ twin.place_all may_give n givers rest now
+one_placed _ _ _ _ _ _ worked = grind only worked

@@ -1,0 +1,14 @@
+diff --git a/santa/draw/src/lib.rt b/santa/draw/src/lib.rt
+--- a/santa/draw/src/lib.rt
++++ b/santa/draw/src/lib.rt
+@@ -127,9 +127,7 @@
+     };
+     let before = draw[giver];
+     if before != group.people.len() {
+-        if !place(group, before, left, draw) {
+-            return place(group, receiver, left, draw);
+-        }
++        return place(group, receiver, left, draw);
+     }
+     draw[giver] = receiver;
+     true

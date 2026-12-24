@@ -1,0 +1,12 @@
+diff --git a/santa/draw/src/lib.rt b/santa/draw/src/lib.rt
+--- a/santa/draw/src/lib.rt
++++ b/santa/draw/src/lib.rt
+@@ -167,7 +167,7 @@
+ {
+     let from = &group.people[giver];
+     let to = &group.people[receiver];
+-    !same(from, to) && !are_apart(group, from, to)
++    !same(from, to)
+ }
+ 
+ fn are_apart(group: &Group, one: &[u8], other: &[u8]) -> bool

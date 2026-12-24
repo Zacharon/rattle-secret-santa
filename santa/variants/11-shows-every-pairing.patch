@@ -1,0 +1,15 @@
+diff --git a/santa/draw/src/lib.rt b/santa/draw/src/lib.rt
+--- a/santa/draw/src/lib.rt
++++ b/santa/draw/src/lib.rt
+@@ -358,9 +358,9 @@
+ {
+     let mut text = Vec::new();
+     for giver in 0..draw.len() {
+-        if same(&group.people[giver], name) {
++        if giver < draw.len() {
+             append(&mut text, b"*<|:-) Ho ho ho, ");
+-            append(&mut text, name);
++            append(&mut text, &group.people[giver]);
+             append(&mut text, b"! You are Secret Santa to ");
+             append(&mut text, &group.people[draw[giver]]);
+             append(&mut text, b".\n");

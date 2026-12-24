@@ -1,0 +1,6 @@
+# santa/setup.sh fetches Rattle and its compiler here
+/upstream/
+# Bazel's output
+bazel-*
+MODULE.bazel.lock
+__pycache__/

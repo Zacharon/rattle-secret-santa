@@ -1,0 +1,71 @@
+-- santa/README.md says what is proved, and what that rests on.
+-- How the draw is chosen, as a function, for the proofs. To read the claim you need just one thing from here:
+-- `choose` depends on nothing but the rule, the number of people and the seed.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+from RattleLanguage.Options use all, bind
+from native.Bool use eqb, ltb
+from native.List use drop, get_or, length, replicate, set, take
+from std.Bool use Bool, cond
+from std.List use List, [], foldl, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+-- ---- Shuffling. A plain 64-bit generator, which is no cryptography.
+
+abbrev pub stir : (state byte : ℕ) → ℕ
+stir state byte =
+    ((state * 6364136223846793005 % 2 ^ 64 + 1442695040888963407) % 2 ^ 64 + byte) % 2 ^ 64
+
+-- 0 up to n - 1 in some order, and the state after it. Each goes in at a place that the state picks.
+abbrev pub shuffled : (n state : ℕ) → List ℕ × ℕ
+shuffled zero state = ([], state)
+shuffled (suc n) state =
+    let earlier = shuffled n state in
+    let next = stir earlier.1 0 in
+    let place = next / 2 ^ 32 % suc n in
+    (take place earlier.0 ++ n ∷ drop place earlier.0, next)
+
+-- ---- The search
+
+-- The first that passes, and the others in their order.
+abbrev pub take_first : (test : ℕ → Bool) → List ℕ → Option (ℕ × List ℕ)
+take_first _ [] = none
+take_first test (x ∷ rest) =
+    cond (test x) (some (x, rest)) (bind (take_first test rest) λ it. some (it.0, x ∷ it.1))
+
+mod _ (may_give : (giver receiver : ℕ) → Bool) (nobody : ℕ) where
+  -- Finds a giver for `receiver` among those `left` to ask, and gives who is left after that.
+  -- A giver who has someone already is asked to swap: first a new giver is found for that one.
+  -- An entry of the draw is `nobody` until it is filled. Each step asks a new giver, so `length left` is enough fuel.
+  abbrev pub place :
+      (fuel receiver : ℕ) (left draw : List ℕ) → List ℕ × Option (List ℕ)
+  place zero _ left _ = (left, none)
+  place (suc fuel) receiver left draw =
+      elim (take_first (λ giver. may_give giver receiver) left) [
+        | none ↦ (left, none)
+        | some it ↦
+            let before = get_or draw it.0 nobody in
+            cond (eqb before nobody) (it.1, some (set draw it.0 receiver))
+              (let swap = place fuel before it.1 draw in
+                elim swap.1 [
+                  | some moved ↦ (swap.0, some (set moved it.0 receiver))
+                  | none ↦ place fuel receiver swap.0 draw
+                ])
+      ]
+
+  -- One receiver after another. Everyone may be asked again for each. If one can't be placed, there is no fair draw.
+  abbrev pub place_all : (givers receivers draw : List ℕ) → Option (List ℕ)
+  place_all _ [] draw = some draw
+  place_all givers (receiver ∷ rest) draw =
+      bind (place (length givers) receiver givers draw).1 λ now. place_all givers rest now
+
+-- Position `count` belongs to nobody, so it marks an empty entry.
+abbrev pub choose : (may_give : (giver receiver : ℕ) → Bool) (count : ℕ) (seed : List ℕ) → Option (List ℕ)
+choose may_give count seed =
+    let givers = shuffled count (foldl stir 0 seed) in
+    let receivers = shuffled count givers.1 in
+    place_all may_give count givers.0 receivers.0 (replicate count count)
+
+-- What the code's `place` needs, so that no index is out of bounds.
+abbrev pub all_below : (limit : ℕ) → List ℕ → Bool
+all_below limit list = all (λ x. ltb x limit) list

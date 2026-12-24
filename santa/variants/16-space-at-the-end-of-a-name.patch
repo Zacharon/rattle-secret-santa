@@ -1,0 +1,12 @@
+diff --git a/santa/draw/src/lib.rt b/santa/draw/src/lib.rt
+--- a/santa/draw/src/lib.rt
++++ b/santa/draw/src/lib.rt
+@@ -303,7 +303,7 @@
+ fn is_name(text: &[u8]) -> bool
+     ensures { result ≡ specs.is_name text.now }
+ {
+-    if !is_text(text) || text[0] == b' ' || text[text.len() - 1] == b' ' {
++    if !is_text(text) || text[0] == b' ' {
+         return false;
+     }
+     for &byte in text {

@@ -1,0 +1,11 @@
+diff --git a/santa/draw/src/lib.rt b/santa/draw/src/lib.rt
+--- a/santa/draw/src/lib.rt
++++ b/santa/draw/src/lib.rt
+@@ -364,6 +364,7 @@
+             append(&mut text, b"! You are Secret Santa to ");
+             append(&mut text, &group.people[draw[giver]]);
+             append(&mut text, b".\n");
++            return text;
+         }
+     }
+     text

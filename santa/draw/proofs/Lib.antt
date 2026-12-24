@@ -1,0 +1,33 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Answers
+pub mod Asking
+pub mod Drawing
+pub mod Placing
+pub mod Search
+pub mod Texts
+pub from Answers use
+    choose-loop-receiver-preserved,
+    place-in_bounds-value, place-in_bounds-value-2, place-place-smaller, place-place-then-not-place-requires,
+    place-place-then-not-place-smaller, place-returns-clause-found, place-returns-then-not-place-clause-found,
+    place-returns-then-not-place-clause-stuck
+from Asking use still_below
+from Drawing use
+    chosen_fair, chosen_none, fair_below, fair_length, nobody_below, nobody_length, order_below, replicate_end
+from Placing use taken_all
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.draw.crate.needs use shuffled-insert-allowed-goal
+from Search use all_next, split_at, split_whole, take_all, take_found, take_none
+from Texts use below_at, envelope_end, envelope_next, envelope_skip, order_length, pair_refused, pair_taken, split_some
+from std.List use append-nil, append_assoc
+
+-- The library's lemmas, and those of the modules above.
+pub ruleset default_tactic = (with_elements, all_next, append-nil, append_assoc, below_at, chosen_fair,
+    chosen_none, drop_next, envelope_end, envelope_next, envelope_skip, fair_below, fair_length, nobody_below,
+    nobody_length, order_below, pair_refused, pair_taken, replicate_end, split_at, split_some, split_whole,
+    still_below, take_all, take_found, take_none, taken_all)
+
+pub shuffled-insert-allowed {𝓁} : shuffled-insert-allowed-goal {𝓁}
+shuffled-insert-allowed known = grind (order_length known.loop-i.i known.args.state known.loop-i.invariant)

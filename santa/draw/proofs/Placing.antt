@@ -1,0 +1,61 @@
+-- The code of `place` step by step: from what its calls gave to what the twin gives.
+from RattleGenerated.Prelude use ThisTarget
+mod Placing ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.draw.crate.proofs.Asking use Smaller, enough, same_length, smaller, taken, which
+use Rattle.draw.specs.Choose as twin
+from RattleLanguage.Options use all
+from native.Bool use eqb, ltb
+from native.List use get_elem?, get_or, length, set
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- What is true of all who are left is true of the one taken and of the rest.
+pub taken_all : (test other : ℕ → Bool) (left : List ℕ) {giver : ℕ} {rest : List ℕ}
+    → twin.take_first test left ≡ some (giver, rest)
+    → all other left ≡ true
+    → (other giver ≡ true) × (all other rest ≡ true) × (length left ≡ suc (length rest))
+taken_all test other left {giver} {rest} found each =
+    let took = taken test left found in
+    let both : (other giver && all other rest) ≡ true = sym (took.same_all other) ∙ each in
+    (grind only both, grind only both, took.shorter)
+
+at_or : (draw : List ℕ) (at otherwise : ℕ) {x : ℕ} → get_elem? draw at ≡ some x → get_or draw at otherwise ≡ x
+at_or [] _ _ found = absurd (grind only found)
+at_or (_ ∷ _) zero _ found = grind only found
+at_or (_ ∷ rest) (suc at) otherwise found = at_or rest at otherwise found
+
+mod _ (may_give : (giver receiver : ℕ) → Bool) (nobody receiver : ℕ) (left draw : List ℕ) {giver : ℕ} {rest : List ℕ}
+    (found : twin.take_first (λ it. may_give it receiver) left ≡ some (giver, rest)) where
+  shorter : length left ≡ suc (length rest)
+  shorter = (taken (λ it. may_give it receiver) left found).shorter
+
+  pub free_giver : get_elem? draw giver ≡ some nobody
+      → twin.place may_give nobody (length left) receiver left draw ≡ (rest, some (set draw giver receiver))
+  free_giver at =
+      ap (λ fuel. twin.place may_give nobody fuel receiver left draw) shorter
+      ∙ grind only (found, at_or draw giver nobody at)
+
+  mod _ {before : ℕ} (at : get_elem? draw giver ≡ some before) (held : ¬ (before ≡ nobody)) where
+    taken_already : eqb (get_or draw giver nobody) nobody ≡ false
+    taken_already = grind only (at_or draw giver nobody at, held)
+
+    pub swapped_giver : {after moved : List ℕ}
+        → twin.place may_give nobody (length rest) before rest draw ≡ (after, some moved)
+        → twin.place may_give nobody (length left) receiver left draw ≡ (after, some (set moved giver receiver))
+    swapped_giver inner =
+        ap (λ fuel. twin.place may_give nobody fuel receiver left draw) shorter
+        ∙ grind only (found, at_or draw giver nobody at, taken_already, inner)
+
+    pub next_giver : {between after : List ℕ} {result : Option (List ℕ)}
+        → twin.place may_give nobody (length rest) before rest draw ≡ (between, none)
+        → twin.place may_give nobody (length between) receiver between draw ≡ (after, result)
+        → twin.place may_give nobody (length left) receiver left draw ≡ (after, result)
+    next_giver {between} inner outer =
+        let less = smaller may_give nobody (length rest) before rest draw inner in
+        let same = enough may_give nobody (length rest) (length between) receiver between draw less.shorter omega in
+        ap (λ fuel. twin.place may_give nobody fuel receiver left draw) shorter
+        ∙ grind only (found, at_or draw giver nobody at, taken_already, inner, same, outer)

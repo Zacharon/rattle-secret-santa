@@ -1,0 +1,9 @@
+# Nobody but Jingle may give to Blitzen or to Comet, and Jingle has just one gift to give.
+seed let it snow
+name Blitzen
+name Comet
+name Holly
+name Jingle
+apart Blitzen, Comet
+apart Blitzen, Holly
+apart Comet, Holly
